@@ -1,0 +1,117 @@
+package com.example.salleuxtracker.data
+
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+/** 1RM estimé (formule d'Epley). */
+fun oneRepMax(weight: Double, reps: Int): Double = when {
+    reps <= 0 -> 0.0
+    reps == 1 -> weight
+    else -> weight * (1 + reps / 30.0)
+}
+
+data class Suggestion(val weight: Double?, val reps: Int?)
+
+/**
+ * Valeurs proposées pour une série vide : l'objectif de la routine, sinon la même série de la dernière
+ * séance, sinon la série validée juste avant.
+ */
+fun suggestion(index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>): Suggestion {
+    val set = sets[index]
+    val last = previous.getOrNull(index)
+    val before = sets.getOrNull(index - 1)?.takeIf { it.done }
+    return Suggestion(
+        weight = set.targetWeight ?: last?.weight ?: before?.weight,
+        reps = set.targetReps ?: last?.reps ?: before?.reps,
+    )
+}
+
+/**
+ * Séries validées qui battent la charge max ou le 1RM estimé, y compris ceux établis plus tôt dans la séance.
+ * Un exercice sans historique n'a pas de record à battre.
+ */
+fun findRecords(workout: WorkoutFull, records: List<Record>): Set<Long> {
+    val best = records.associateBy { it.exerciseId }.toMutableMap()
+    val result = mutableSetOf<Long>()
+    workout.sortedExercises.filter { it.exercise.effort == Effort.REPS }.forEach { e ->
+        e.sortedSets.filter { it.done && it.type != SetType.WARMUP }.forEach { s ->
+            val record = best[e.exercise.id] ?: return@forEach
+            val weight = s.weight ?: 0.0
+            val reps = s.reps ?: 0
+            if (reps <= 0) return@forEach
+            val oneRm = oneRepMax(weight, reps)
+            if (weight > record.weight || oneRm > record.oneRm + 1e-6) {
+                result += s.id
+                best[e.exercise.id] = record.copy(weight = maxOf(weight, record.weight), oneRm = maxOf(oneRm, record.oneRm))
+            }
+        }
+    }
+    return result
+}
+
+data class ExerciseSession(val workoutId: Long, val startedAt: Long, val sets: List<LoggedSet>) {
+    val bestWeight = sets.maxOf { it.weight ?: 0.0 }
+    val bestReps = sets.maxOf { it.reps ?: 0 }
+    val best1rm = sets.maxOf { oneRepMax(it.weight ?: 0.0, it.reps ?: 0) }
+}
+
+/** Regroupe par séance, dans l'ordre chronologique. */
+fun List<LoggedSet>.toSessions() =
+    groupBy { it.workoutId }.map { (id, sets) -> ExerciseSession(id, sets.first().startedAt, sets) }
+
+private fun monday(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+data class Week(val monday: LocalDate, val workouts: Int, val volume: Double, val durationMs: Long, val sets: Int)
+
+/** Les [count] dernières semaines, de la plus ancienne à la semaine en cours. */
+fun weeks(history: List<WorkoutFull>, today: LocalDate, zone: ZoneId, count: Int = 8): List<Week> {
+    val byWeek = history.groupBy { monday(Instant.ofEpochMilli(it.workout.startedAt).atZone(zone).toLocalDate()) }
+    return (count - 1 downTo 0).map { ago ->
+        val start = monday(today).minusWeeks(ago.toLong())
+        val list = byWeek[start].orEmpty()
+        Week(start, list.size, list.sumOf { it.volume }, list.sumOf { it.durationMs }, list.sumOf { it.doneSets.size })
+    }
+}
+
+/** Semaines consécutives avec au moins une séance ; la semaine en cours ne casse pas la série tant qu'elle dure. */
+fun weekStreak(startTimes: List<Long>, today: LocalDate, zone: ZoneId): Int {
+    val active = startTimes.map { ChronoUnit.WEEKS.between(monday(Instant.ofEpochMilli(it).atZone(zone).toLocalDate()), monday(today)) }.toSet()
+    var week = if (0L in active) 0L else 1L
+    var streak = 0
+    while (week in active) { streak++; week++ }
+    return streak
+}
+
+/** Séries de travail par muscle, du plus au moins travaillé. */
+fun setsPerMuscle(history: List<WorkoutFull>, since: Long): List<Pair<String, Int>> =
+    history.filter { it.workout.startedAt >= since }.flatMap { it.exercises }
+        .filter { it.exercise.muscle != CARDIO && it.exercise.muscle != STRETCH }
+        .groupBy { it.exercise.muscle }
+        .map { (muscle, list) -> muscle to list.sumOf { e -> e.sets.count { it.type != SetType.WARMUP } } }
+        .filter { it.second > 0 }.sortedByDescending { it.second }
+
+/** Accepte la virgule comme le point ; null si vide ou invalide. */
+fun parseWeight(text: String): Double? =
+    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+
+fun formatWeight(value: Double): String =
+    String.format(Locale.FRANCE, "%.2f", value).trimEnd('0').trimEnd(',')
+
+fun formatSet(weight: Double?, reps: Int?, effort: Effort = Effort.REPS): String {
+    val count = reps ?: 0
+    return when {
+        weight == null || weight == 0.0 -> "$count ${effort.unit}"
+        effort == Effort.REPS -> "${formatWeight(weight)} kg × $count"
+        else -> "${formatWeight(weight)} kg · $count ${effort.unit}"
+    }
+}
+
+fun formatClock(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
