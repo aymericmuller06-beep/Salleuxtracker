@@ -8,7 +8,7 @@ const val DEFAULT_REST_SECONDS = 90
 
 data class ActiveWorkout(
     val full: WorkoutFull,
-    /** Dernières séries réalisées, par id d'exercice. */
+    /** Dernières séries réalisées, par id d'exercice, converties en poids affichés sur la poulie du jour. */
     val previous: Map<Long, List<WorkoutSet>> = emptyMap(),
     /** Ids des séries qui battent un record. */
     val prs: Set<Long> = emptySet(),
@@ -22,7 +22,12 @@ class GymRepository(private val db: AppDatabase) {
     val history = dao.history()
     val active: Flow<ActiveWorkout?> = dao.activeWorkout().map { full ->
         full?.let {
-            val previous = it.exercises.map { e -> e.exercise.id }.distinct().associateWith { id -> dao.previousSets(id) }
+            val previous = it.exercises.distinctBy { e -> e.exercise.id }.associate { e ->
+                val last = dao.previousExercise(e.exercise.id)
+                e.exercise.id to last?.sortedSets.orEmpty().map { s ->
+                    s.copy(weight = s.weight?.let { w -> convertLoad(w, last!!.item.loadFactor, e.item.loadFactor) })
+                }
+            }
             ActiveWorkout(it, previous, findRecords(it, dao.records(it.workout.startedAt)))
         }
     }
@@ -33,6 +38,40 @@ class GymRepository(private val db: AppDatabase) {
     fun loggedSets(exerciseId: Long) = dao.loggedSets(exerciseId)
     suspend fun createExercise(name: String, muscle: String, equipment: String) =
         dao.insert(Exercise(name = name.trim(), muscle = muscle, equipment = equipment, custom = true))
+
+    // Salles
+
+    val gyms = dao.gyms()
+    val scales = dao.scales()
+
+    /** Crée une salle et, si besoin, y rattache la séance [workoutId]. */
+    suspend fun addGym(name: String, workoutId: Long? = null): Long = db.withTransaction {
+        val id = dao.insert(Gym(name = name.trim()))
+        workoutId?.let { setWorkoutGym(it, id) }
+        id
+    }
+    suspend fun renameGym(id: Long, name: String) = dao.renameGym(id, name.trim())
+
+    /** Les séances faites dans cette salle gardent leurs équivalences de poids. */
+    suspend fun deleteGym(id: Long) = db.withTransaction {
+        dao.leaveGym(id)
+        dao.deleteGym(id)
+    }
+    suspend fun setWorkoutGym(workoutId: Long, gymId: Long?) = db.withTransaction {
+        dao.setWorkoutGym(workoutId, gymId)
+        dao.refreshFactors(0, workoutId, 0)
+    }
+
+    /** Règle une poulie, ou toutes celles de la salle ; les séances déjà faites dans cette salle suivent. */
+    suspend fun setPulley(gymId: Long, exerciseId: Long, factor: Double, all: Boolean) = db.withTransaction {
+        if (all) {
+            dao.clearScales(gymId)
+            dao.setPulleyFactor(gymId, factor)
+        } else {
+            dao.upsert(PulleyScale(gymId, exerciseId, factor))
+        }
+        dao.refreshFactors(0, 0, gymId)
+    }
 
     // Routines
 
@@ -79,14 +118,14 @@ class GymRepository(private val db: AppDatabase) {
 
     private suspend fun start(name: String, routineId: Long?, items: List<ExerciseDraft>, now: Long): Long = db.withTransaction {
         dao.activeId()?.let { return@withTransaction it }
-        val id = dao.insert(Workout(name = name, startedAt = now, routineId = routineId))
+        val id = dao.insert(Workout(name = name, startedAt = now, routineId = routineId, gymId = dao.lastGymId()))
         items.forEach { addExercise(id, it) }
         id
     }
 
     suspend fun addExercises(workoutId: Long, exerciseIds: List<Long>) = db.withTransaction {
         exerciseIds.forEach { id ->
-            val previous = dao.previousSets(id).map { SetDraft(it.type, null, null) }
+            val previous = dao.previousExercise(id)?.sortedSets.orEmpty().map { SetDraft(it.type, null, null) }
             addExercise(workoutId, ExerciseDraft(id, sets = previous.ifEmpty { listOf(SetDraft(reps = null)) }))
         }
     }
@@ -103,10 +142,14 @@ class GymRepository(private val db: AppDatabase) {
                 WorkoutSet(workoutExerciseId = id, position = i, type = s.type, targetWeight = s.weight, targetReps = s.reps)
             },
         )
+        dao.refreshFactors(id, 0, 0)
     }
 
     suspend fun removeExercise(id: Long) = dao.deleteWorkoutExercise(id)
-    suspend fun replaceExercise(id: Long, exerciseId: Long) = dao.replaceExercise(id, exerciseId)
+    suspend fun replaceExercise(id: Long, exerciseId: Long) = db.withTransaction {
+        dao.replaceExercise(id, exerciseId)
+        dao.refreshFactors(id, 0, 0)
+    }
     suspend fun setExerciseNote(id: Long, note: String) = dao.setExerciseNote(id, note)
     suspend fun setWorkoutNote(id: Long, note: String) = dao.setWorkoutNote(id, note)
     suspend fun renameWorkout(id: Long, name: String) = dao.renameWorkout(id, name)
@@ -158,7 +201,7 @@ class GymRepository(private val db: AppDatabase) {
             val match = performed.firstOrNull { it.exercise.id == item.exercise.id } ?: return@forEach
             performed.remove(match)
             val done = match.sets.filter { it.done }.associateBy { it.position }
-            dao.updateRoutineSets(item.sets.mapNotNull { s -> done[s.position]?.let { s.copy(weight = it.weight, reps = it.reps) } })
+            dao.updateRoutineSets(item.sets.mapNotNull { s -> done[s.position]?.let { s.copy(weight = it.weight?.times(match.item.loadFactor), reps = it.reps) } })
         }
     }
 
@@ -167,7 +210,7 @@ class GymRepository(private val db: AppDatabase) {
     // Sauvegarde
 
     suspend fun snapshot(exercises: List<Exercise>) = db.withTransaction {
-        Snapshot(exercises, dao.allRoutines(), dao.allFinished())
+        Snapshot(exercises, dao.allRoutines(), dao.allFinished(), dao.allGyms(), dao.allScales())
     }
 
     /** Remplace toutes les données locales. Tout ou rien. */
@@ -175,8 +218,11 @@ class GymRepository(private val db: AppDatabase) {
         check(dao.activeId() == null) { "Termine la séance en cours avant de restaurer." }
         dao.clearWorkouts()
         dao.clearRoutines()
+        dao.clearGyms()
         dao.clearExercises()
         dao.insertExercises(s.exercises)
+        s.gyms.forEach { dao.insert(it) }
+        s.scales.forEach { dao.upsert(it) }
         // Une sauvegarde ancienne peut précéder l'ajout de certains exercices.
         val names = s.exercises.map { it.name }.toSet()
         dao.insertExercises(catalog.filter { it.name !in names }.map { Exercise(name = it.name, muscle = it.muscle, equipment = it.equipment) })
@@ -200,5 +246,6 @@ class GymRepository(private val db: AppDatabase) {
 fun RoutineExerciseFull.toDraft() =
     ExerciseDraft(item.exerciseId, item.restSeconds, item.note, sortedSets.map { SetDraft(it.type, it.weight, it.reps) })
 
+/** Une routine s'utilise dans toutes les salles : ses poids sont en kilos réels. */
 private fun WorkoutExerciseFull.toDraft() =
-    ExerciseDraft(item.exerciseId, item.restSeconds, item.note, sortedSets.map { SetDraft(it.type, it.weight, it.reps) })
+    ExerciseDraft(item.exerciseId, item.restSeconds, item.note, sortedSets.map { SetDraft(it.type, it.weight?.times(item.loadFactor), it.reps) })

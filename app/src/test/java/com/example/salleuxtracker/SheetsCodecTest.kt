@@ -27,9 +27,11 @@ class SheetsCodecTest {
             workout(
                 7, 1_798_460_000_000, bench to listOf(set(0, 62.5, 10, pr = true), set(1, 60.0, 8, SetType.FAILURE)), curl to listOf(set(0, null, 15)),
                 note = "123", routineId = 3,
-            ),
+            ).let { w -> w.copy(workout = w.workout.copy(gymId = 2), exercises = w.exercises.map { it.copy(item = it.item.copy(loadFactor = .5)) }) },
             workout(8, 1_798_560_000_000),
         ),
+        listOf(Gym(2, "Basic-Fit Centre", .5), Gym(4, "Basic-Fit Gare")),
+        listOf(PulleyScale(2, 60, .75)),
     )
 
     /** Google renvoie des nombres décimaux et omet les cellules vides en fin de ligne. */
@@ -37,6 +39,24 @@ class SheetsCodecTest {
 
     @Test fun roundTripIsLossless() =
         assertEquals(snapshot, codec.decode(codec.encode(snapshot).mapValues { asGoogle(it.value) }))
+
+    /** Les fichiers écrits avant les salles n'ont ni leurs colonnes, ni leur onglet. */
+    @Test fun olderBackupStillReads() {
+        val old = codec.encode(snapshot).filterKeys { !it.optional }.mapValues { (tab, rows) -> asGoogle(rows.map { it.dropLast(tab.added) }) }
+        val result = codec.decode(old)
+        assertEquals(emptyList<Gym>(), result.gyms)
+        assertEquals(listOf(1.0, 1.0), result.workouts.first().exercises.map { it.item.loadFactor })
+        assertEquals(snapshot.workouts.map { it.doneSets }, result.workouts.map { it.doneSets })
+    }
+
+    @Test fun atMostOneBackupPerDay() {
+        val hour = 3_600_000L
+        val now = 1_798_460_000_000
+        assertEquals("jamais copié", 5_000, backupDelay(0, now))
+        assertEquals(23 * hour, backupDelay(now - hour, now))
+        assertEquals(5_000, backupDelay(now - 30 * hour, now))
+        assertEquals("horloge reculée", 24 * hour, backupDelay(now + 90 * hour, now))
+    }
 
     @Test fun rowsMatchHeaders() = codec.encode(snapshot).forEach { (tab, rows) ->
         rows.forEach { assertEquals(tab.title, tab.header.size, it.size) }

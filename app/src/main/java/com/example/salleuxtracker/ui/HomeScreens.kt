@@ -1,7 +1,6 @@
 package com.example.salleuxtracker.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,21 +41,16 @@ import com.example.salleuxtracker.data.SetType
 import com.example.salleuxtracker.data.WorkoutFull
 import com.example.salleuxtracker.data.effort
 import com.example.salleuxtracker.data.formatSet
-import com.example.salleuxtracker.data.weekStreak
-import com.example.salleuxtracker.data.weeks
+import com.example.salleuxtracker.data.formatWeight
+import com.example.salleuxtracker.data.muscleLoad
 import com.example.salleuxtracker.ui.theme.Accent
-import com.example.salleuxtracker.ui.theme.CardColor
 import com.example.salleuxtracker.ui.theme.Forest
 import com.example.salleuxtracker.ui.theme.ForestDeep
 import com.example.salleuxtracker.ui.theme.Gold
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 
 @Composable
 fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -> Unit) {
     val routines by vm.routines.collectAsStateWithLifecycle()
-    val history by vm.history.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
     val free = active == null
     var toDelete by remember { mutableStateOf<RoutineFull?>(null) }
@@ -70,7 +61,6 @@ fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -
             contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { WeekStrip(history) }
             item {
                 StartCard(free) {
                     vm.startWorkout(null)
@@ -80,7 +70,7 @@ fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Mes routines", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton({ onEditRoutine(0) }) { Text("Nouvelle") }
+                    SoftButton("Ajouter", icon = R.drawable.ic_add) { onEditRoutine(0) }
                 }
             }
             if (routines.isEmpty()) {
@@ -123,40 +113,6 @@ fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -
     }
 }
 
-/** Les sept jours de la semaine, cochés quand il y a eu une séance. */
-@Composable
-private fun WeekStrip(history: List<WorkoutFull>) = Column(Modifier.padding(vertical = 4.dp)) {
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now()
-    val week = weeks(history, today, zone, 1).single()
-    val streak = weekStreak(history.map { it.workout.startedAt }, today, zone)
-    val trained = history.map { Instant.ofEpochMilli(it.workout.startedAt).atZone(zone).toLocalDate() }.toSet()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf("L", "M", "M", "J", "V", "S", "D").forEachIndexed { i, letter ->
-            val day = week.monday.plusDays(i.toLong())
-            val done = day in trained
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(letter, style = MaterialTheme.typography.labelMedium, color = if (day == today) Accent else MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(if (done) Forest else CardColor)
-                        .then(if (day == today) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (done) AppIcon(R.drawable.ic_check, "Séance faite", Modifier.size(20.dp), Color.White)
-                    else Text("${day.dayOfMonth}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-    if (week.workouts > 0) {
-        Text(
-            "${week.workouts} séance${if (week.workouts > 1) "s" else ""} · ${formatVolume(week.volume)} · ${formatDuration(week.durationMs)}" +
-                if (streak > 1) " · $streak semaines d'affilée" else "",
-            Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
 /** Nouvelle séance libre ; éteinte pendant une séance. */
 @Composable
 private fun StartCard(enabled: Boolean, onStart: () -> Unit) {
@@ -195,12 +151,13 @@ private fun WorkoutStats(w: WorkoutFull) = Row(Modifier.fillMaxWidth()) {
     Stat("Records", "${w.doneSets.count { it.pr }}", Modifier.weight(.7f))
 }
 
-/** Journal : une ligne par séance, datée à gauche et regroupée par mois. */
+/** Calendrier, puis journal : une ligne par séance, datée à gauche et regroupée par mois. */
 @Composable
 fun HistoryScreen(vm: GymViewModel, onOpen: (Long) -> Unit) {
     val history by vm.history.collectAsStateWithLifecycle()
     Screen("Historique") { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "calendar") { MonthCalendar(history, Modifier.padding(16.dp, 4.dp), onOpen) }
             history.groupBy { formatDate(it.workout.startedAt, "MMMM yyyy") }.forEach { (month, workouts) ->
                 item(key = month) {
                     Row(Modifier.fillMaxWidth().padding(16.dp, 16.dp, 16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -274,6 +231,8 @@ fun WorkoutDetailScreen(
                     if (workout.workout.note.isNotBlank()) Text(workout.workout.note, Modifier.padding(top = 12.dp))
                 }
             }
+            val load = muscleLoad(listOf(workout))
+            if (load.isNotEmpty()) item { MuscleCard(load) }
             items(workout.sortedExercises, key = { it.item.id }) { e ->
                 AppCard(onClick = { onExercise(e.exercise.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,7 +245,8 @@ fun WorkoutDetailScreen(
                         if (s.type != SetType.WARMUP) number++
                         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(s.type.short.ifEmpty { "$number" }, Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(formatSet(s.weight, s.reps, e.exercise.effort), Modifier.weight(1f))
+                            val real = if (e.item.loadFactor == 1.0 || s.weight == null) "" else " (${formatWeight(e.load(s))} kg réels)"
+                            Text(formatSet(s.weight, s.reps, e.exercise.effort) + real, Modifier.weight(1f))
                             if (s.pr) {
                                 AppIcon(R.drawable.ic_trophy, null, Modifier.padding(end = 4.dp).size(16.dp), Gold)
                                 Text("Record", style = MaterialTheme.typography.labelMedium, color = Gold)
@@ -304,13 +264,6 @@ fun WorkoutDetailScreen(
         }
     }
     if (naming) {
-        var name by rememberSaveable { mutableStateOf(workout?.workout?.name.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("Nouvelle routine") },
-            text = { OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true) },
-            confirmButton = { TextButton({ vm.routineFromWorkout(id, name.trim()); naming = false }, enabled = name.isNotBlank()) { Text("Créer") } },
-            dismissButton = { TextButton({ naming = false }) { Text("Annuler") } },
-        )
+        NameDialog("Nouvelle routine", "Créer", workout?.workout?.name.orEmpty(), { naming = false }) { vm.routineFromWorkout(id, it) }
     }
 }

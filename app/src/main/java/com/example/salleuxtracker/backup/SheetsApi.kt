@@ -60,13 +60,18 @@ class SheetsApi(private val http: Transport) {
             .put("appProperties", JSONObject().put(MARKER, "1")),
     ).getString("id")
 
+    /** Id et titre des onglets présents. */
+    private suspend fun tabs(sheetId: String): List<Pair<Int, String>> {
+        val sheets = call("GET", "$SHEETS/$sheetId?fields=sheets.properties(sheetId,title)").getJSONArray("sheets")
+        return (0 until sheets.length()).map { sheets.getJSONObject(it).getJSONObject("properties") }.map { it.optInt("sheetId") to it.getString("title") }
+    }
+
     /**
      * Réécrit tous les onglets en une seule requête, que Google applique entièrement ou pas du tout :
      * une coupure réseau ne peut pas laisser une sauvegarde à moitié vide.
      */
     suspend fun write(sheetId: String, data: Map<SheetTab, List<Row>>) {
-        val sheets = call("GET", "$SHEETS/$sheetId?fields=sheets.properties(sheetId,title)").getJSONArray("sheets")
-        val existing = (0 until sheets.length()).map { sheets.getJSONObject(it).getJSONObject("properties") }.map { it.optInt("sheetId") to it.getString("title") }
+        val existing = tabs(sheetId)
         val requests = JSONArray()
         data.forEach { (tab, rows) ->
             val grid = JSONObject().put("rowCount", rows.size + 2).put("columnCount", tab.header.size).put("frozenRowCount", 1)
@@ -125,12 +130,18 @@ class SheetsApi(private val http: Transport) {
     )
 
     suspend fun read(sheetId: String): Map<SheetTab, List<Row>> {
-        val ranges = SheetTab.entries.joinToString("&") { "ranges=" + encode("'${it.title}'") }
+        val existing = tabs(sheetId)
+        val wanted = SheetTab.entries.filter { tab -> !tab.optional || existing.any { it == tab.id to tab.title } }
+        val ranges = wanted.joinToString("&") { "ranges=" + encode("'${it.title}'") }
         val result = call("GET", "$SHEETS/$sheetId/values:batchGet?$ranges&valueRenderOption=UNFORMATTED_VALUE").getJSONArray("valueRanges")
-        return SheetTab.entries.withIndex().associate { (i, tab) ->
+        return wanted.withIndex().associate { (i, tab) ->
             val rows = result.getJSONObject(i).optJSONArray("values") ?: JSONArray()
             val header = rows.optJSONArray(0)
-            if (header == null || tab.header.indices.any { header.optString(it) != tab.header[it] }) {
+            val valid = header != null && tab.header.indices.all { i ->
+                val found = header.optString(i)
+                found == tab.header[i] || (found.isEmpty() && i >= tab.header.size - tab.added)
+            }
+            if (!valid) {
                 throw BackupFormatException("Les colonnes de l'onglet « ${tab.title} » ont été modifiées.")
             }
             tab to (1 until rows.length()).map { r ->

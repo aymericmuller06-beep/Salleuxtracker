@@ -41,11 +41,11 @@ import com.example.salleuxtracker.ui.ActiveWorkoutBar
 import com.example.salleuxtracker.ui.AppIcon
 import com.example.salleuxtracker.ui.EditWorkoutScreen
 import com.example.salleuxtracker.ui.ExerciseDetailScreen
-import com.example.salleuxtracker.ui.ExercisesScreen
 import com.example.salleuxtracker.ui.GymViewModel
 import com.example.salleuxtracker.ui.HistoryScreen
 import com.example.salleuxtracker.ui.ProfileScreen
 import com.example.salleuxtracker.ui.RoutineEditorScreen
+import com.example.salleuxtracker.ui.StatsScreen
 import com.example.salleuxtracker.ui.TrainScreen
 import com.example.salleuxtracker.ui.WorkoutDetailScreen
 import com.example.salleuxtracker.ui.WorkoutScreen
@@ -72,9 +72,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
+    STATS("Stats", R.drawable.ic_chart),
     TRAIN("Séance", R.drawable.ic_fitness),
     HISTORY("Historique", R.drawable.ic_history),
-    EXERCISES("Exercices", R.drawable.ic_list),
     PROFILE("Profil", R.drawable.ic_person),
 }
 
@@ -118,11 +118,11 @@ fun SalleuxTrackerApp(openWorkout: Boolean, onOpened: () -> Unit, vm: GymViewMod
         composable("main") {
             val ready by vm.ready.collectAsStateWithLifecycle()
             if (!ready) return@composable
-            var tab by rememberSaveable { mutableStateOf(Tab.TRAIN) }
+            var tab by rememberSaveable { mutableStateOf(Tab.STATS) }
             val history by vm.history.collectAsStateWithLifecycle()
             // Historique est grisé tant qu'il est vide.
             fun enabled(t: Tab) = t != Tab.HISTORY || history.isNotEmpty()
-            val shown = if (enabled(tab)) tab else Tab.TRAIN
+            val shown = if (enabled(tab)) tab else Tab.STATS
             NavigationSuiteScaffold(navigationSuiteItems = {
                 Tab.entries.forEach {
                     item(
@@ -134,9 +134,9 @@ fun SalleuxTrackerApp(openWorkout: Boolean, onOpened: () -> Unit, vm: GymViewMod
                 Column {
                     Box(Modifier.weight(1f)) {
                         when (shown) {
+                            Tab.STATS -> StatsScreen(vm, { tab = Tab.TRAIN }, { tab = Tab.HISTORY }) { open("exercise/$it") }
                             Tab.TRAIN -> TrainScreen(vm, { open("workout") }) { open("routine/$it") }
                             Tab.HISTORY -> HistoryScreen(vm) { open("history/$it") }
-                            Tab.EXERCISES -> ExercisesScreen(vm) { open("exercise/$it") }
                             Tab.PROFILE -> ProfileScreen(vm)
                         }
                     }

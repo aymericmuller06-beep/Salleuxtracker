@@ -86,6 +86,29 @@ class GymRepositoryTest {
         assertEquals(listOf(20.0, 20.0, 20.0), repo.active.first()!!.full.sortedExercises.map { it.sets.single().targetWeight })
     }
 
+    @Test fun sameEffortOnDifferentPulleys() = runBlocking {
+        val pulley = repo.exercises.first().first { it.name == "Tirage horizontal" }.id
+        suspend fun card() = repo.active.first()!!.full.exercises.single()
+        val a = repo.startWorkout(null, now = 1_000)
+        repo.addGym("A", a)
+        repo.addExercises(a, listOf(pulley))
+        repo.check(card().sets.single().id, 10.0, 10)
+        repo.finishWorkout(a, now = 2_000)
+
+        val b = repo.startWorkout(null, now = 3_000)
+        val gym = repo.addGym("B", b)
+        repo.addExercises(b, listOf(pulley))
+        repo.setPulley(gym, pulley, .5, all = false)
+        assertEquals("10 kg chez A = 20 kg affichés chez B", 20.0, repo.active.first()!!.previous[pulley]!!.single().weight!!, 0.0)
+        repo.check(card().sets.single().id, 20.0, 10)
+        assertEquals(emptySet<Long>(), repo.active.first()!!.prs)
+        assertEquals(100.0, repo.active.first()!!.full.volume, 0.0)
+        repo.finishWorkout(b, now = 4_000)
+
+        repo.deleteGym(gym)
+        assertEquals("le poids réel reste", 100.0, repo.history.first().first().volume, 0.0)
+    }
+
     @Test fun oldBackupGetsNewExercisesWithoutDuplicates() = runBlocking {
         val old = Exercise(7, "Développé couché", "Pectoraux", "Barre")
         repo.restore(Snapshot(listOf(old), emptyList(), emptyList()))

@@ -15,18 +15,25 @@ fun oneRepMax(weight: Double, reps: Int): Double = when {
     else -> weight * (1 + reps / 30.0)
 }
 
+/** Poids à afficher sur une poulie [to] pour le même effort que [weight] sur une poulie [from], au quart de kilo près. */
+fun convertLoad(weight: Double, from: Double, to: Double): Double =
+    if (from == to) weight else Math.round(weight * from / to * 4) / 4.0
+
+fun pulleyFactor(gym: Gym, exerciseId: Long, scales: List<PulleyScale>) =
+    scales.find { it.gymId == gym.id && it.exerciseId == exerciseId }?.factor ?: gym.pulleyFactor
+
 data class Suggestion(val weight: Double?, val reps: Int?)
 
 /**
  * Valeurs proposées pour une série vide : l'objectif de la routine, sinon la même série de la dernière
- * séance, sinon la série validée juste avant.
+ * séance, sinon la série validée juste avant. Toujours en poids affiché ; [factor] est celui de la poulie.
  */
-fun suggestion(index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>): Suggestion {
+fun suggestion(index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>, factor: Double = 1.0): Suggestion {
     val set = sets[index]
     val last = previous.getOrNull(index)
     val before = sets.getOrNull(index - 1)?.takeIf { it.done }
     return Suggestion(
-        weight = set.targetWeight ?: last?.weight ?: before?.weight,
+        weight = set.targetWeight?.let { convertLoad(it, 1.0, factor) } ?: last?.weight ?: before?.weight,
         reps = set.targetReps ?: last?.reps ?: before?.reps,
     )
 }
@@ -39,13 +46,15 @@ fun findRecords(workout: WorkoutFull, records: List<Record>): Set<Long> {
     val best = records.associateBy { it.exerciseId }.toMutableMap()
     val result = mutableSetOf<Long>()
     workout.sortedExercises.filter { it.exercise.effort == Effort.REPS }.forEach { e ->
-        e.sortedSets.filter { it.done && it.type != SetType.WARMUP }.forEach { s ->
+        // D'une poulie à l'autre, l'arrondi du poids affiché ne doit pas passer pour un record.
+        val margin = if (e.exercise.equipment == PULLEY) 1.01 else 1.0
+        e.workSets.forEach { s ->
             val record = best[e.exercise.id] ?: return@forEach
-            val weight = s.weight ?: 0.0
+            val weight = e.load(s)
             val reps = s.reps ?: 0
             if (reps <= 0) return@forEach
             val oneRm = oneRepMax(weight, reps)
-            if (weight > record.weight || oneRm > record.oneRm + 1e-6) {
+            if (weight > record.weight * margin + 1e-6 || oneRm > record.oneRm * margin + 1e-6) {
                 result += s.id
                 best[e.exercise.id] = record.copy(weight = maxOf(weight, record.weight), oneRm = maxOf(oneRm, record.oneRm))
             }
@@ -86,14 +95,6 @@ fun weekStreak(startTimes: List<Long>, today: LocalDate, zone: ZoneId): Int {
     while (week in active) { streak++; week++ }
     return streak
 }
-
-/** Séries de travail par muscle, du plus au moins travaillé. */
-fun setsPerMuscle(history: List<WorkoutFull>, since: Long): List<Pair<String, Int>> =
-    history.filter { it.workout.startedAt >= since }.flatMap { it.exercises }
-        .filter { it.exercise.muscle != CARDIO && it.exercise.muscle != STRETCH }
-        .groupBy { it.exercise.muscle }
-        .map { (muscle, list) -> muscle to list.sumOf { e -> e.sets.count { it.type != SetType.WARMUP } } }
-        .filter { it.second > 0 }.sortedByDescending { it.second }
 
 /** Accepte la virgule comme le point ; null si vide ou invalide. */
 fun parseWeight(text: String): Double? =

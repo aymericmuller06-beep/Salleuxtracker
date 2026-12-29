@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.salleuxtracker.data.AppDatabase
 import com.example.salleuxtracker.data.MIGRATION_1_2
+import com.example.salleuxtracker.data.MIGRATION_2_3
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,5 +30,9 @@ class MigrationTest {
         assertEquals("120", text("SELECT restSeconds FROM routine_exercises WHERE id = 5"))
         assertEquals("100.5|8|8|NORMAL", text("SELECT weight || '|' || reps || '|' || targetReps || '|' || type FROM workout_sets WHERE workoutExerciseId = 9"))
         assertEquals("1", text("SELECT COUNT(*) FROM workout_exercises"))
+        db.close()
+        helper.runMigrationsAndValidate("migration-test", 3, true, MIGRATION_2_3).use { v3 ->
+            v3.query("SELECT loadFactor FROM workout_exercises").use { it.moveToFirst(); assertEquals(1.0, it.getDouble(0), 0.0) }
+        }
     }
 }

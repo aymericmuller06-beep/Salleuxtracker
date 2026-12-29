@@ -46,6 +46,11 @@ data class BackupState(
     val connected get() = sheetId != null
 }
 
+private const val DAY_MS = 24 * 3600 * 1000L
+
+/** Attente avant la prochaine copie : un jour après la dernière, ou presque tout de suite si elle est plus ancienne. */
+internal fun backupDelay(lastSync: Long, now: Long): Long = (lastSync + DAY_MS - now).coerceIn(5_000, DAY_MS)
+
 class NeedsConsentException(val intent: PendingIntent) : Exception("Reconnecte ton compte Google.")
 
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
@@ -159,14 +164,14 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
         save { BackupState() }
     }
 
-    /** Programme une sauvegarde ; attend le réseau si besoin et regroupe les changements rapprochés. */
+    /** Programme une sauvegarde, au plus une par jour ; attend le réseau si besoin et regroupe les changements d'ici là. */
     fun requestSync() {
         if (!_state.value.connected) return
         WorkManager.getInstance(context).enqueueUniqueWork(
             WORK, ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<BackupWorker>()
                 .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
-                .setInitialDelay(5, TimeUnit.SECONDS)
+                .setInitialDelay(backupDelay(_state.value.lastSync, System.currentTimeMillis()), TimeUnit.MILLISECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build(),
         )

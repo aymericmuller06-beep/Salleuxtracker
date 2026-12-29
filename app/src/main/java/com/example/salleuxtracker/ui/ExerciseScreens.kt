@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -57,6 +59,7 @@ import com.example.salleuxtracker.data.equipments
 import com.example.salleuxtracker.data.formatSet
 import com.example.salleuxtracker.data.formatWeight
 import com.example.salleuxtracker.data.muscles
+import com.example.salleuxtracker.data.rankExercises
 import com.example.salleuxtracker.data.toSessions
 import java.text.Normalizer
 import kotlin.math.abs
@@ -64,23 +67,46 @@ import kotlin.math.abs
 private val accents = Regex("\\p{Mn}+")
 private fun String.searchable() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(accents, "").lowercase()
 
-/** Liste avec recherche et filtre ; [selected] non null = mode sélection multiple. */
+private const val SUGGESTED = 12
+
+/**
+ * Liste avec recherche et filtre, les exercices les plus probables d'abord ; [selected] non null = mode sélection multiple.
+ * [current] et [replacing] : voir [rankExercises].
+ */
 @Composable
-private fun ExerciseList(vm: GymViewModel, modifier: Modifier, selected: List<Long>?, onClick: (Exercise) -> Unit) {
+private fun ExerciseList(
+    vm: GymViewModel, modifier: Modifier, query: String, onQuery: (String) -> Unit,
+    current: Set<Long>, replacing: Exercise?, selected: List<Long>?, onClick: (Exercise) -> Unit,
+) {
     val exercises by vm.exercises.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
+    val history by vm.history.collectAsStateWithLifecycle()
+    val routines by vm.routines.collectAsStateWithLifecycle()
     var muscle by rememberSaveable { mutableStateOf<String?>(null) }
-    val shown = remember(exercises, query, muscle) {
-        val words = query.searchable().split(" ").filter { it.isNotBlank() }
-        exercises.filter { e ->
-            val text = "${e.name} ${e.muscle} ${e.equipment}".searchable()
-            (muscle == null || e.muscle == muscle) && words.all { it in text }
+    val ranked = remember(exercises, history, routines, current, replacing) {
+        rankExercises(exercises, history, routines, System.currentTimeMillis(), current, replacing)
+    }
+    val browsing = query.isBlank() && muscle == null
+    val shown = remember(ranked, query, muscle) {
+        val text = query.searchable().trim()
+        val words = text.split(" ").filter { it.isNotBlank() }
+        val found = ranked.filter { e ->
+            val all = "${e.name} ${e.muscle} ${e.equipment}".searchable()
+            (muscle == null || e.muscle == muscle) && words.all { it in all }
+        }
+        when {
+            browsing -> found.take(SUGGESTED) + exercises.filter { it !in found.take(SUGGESTED) }
+            // Le nom qui commence par la recherche passe devant.
+            text.isNotEmpty() -> found.sortedBy { if (it.name.searchable().startsWith(text)) 0 else 1 }
+            else -> found
         }
     }
+    // Une liste neuve à chaque recherche ou filtre : on repart toujours du haut.
+    val listState = rememberSaveable(query, muscle, saver = LazyListState.Saver) { LazyListState() }
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+            query, onQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
             placeholder = { Text("Rechercher un exercice") }, leadingIcon = { AppIcon(R.drawable.ic_search, null) },
+            trailingIcon = if (query.isEmpty()) null else { { IconButton({ onQuery("") }) { AppIcon(R.drawable.ic_close, "Effacer") } } },
         )
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 4.dp),
@@ -88,14 +114,16 @@ private fun ExerciseList(vm: GymViewModel, modifier: Modifier, selected: List<Lo
         ) {
             muscles.forEach { m -> FilterChip(muscle == m, { muscle = if (muscle == m) null else m }, { Text(m) }) }
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), listState) {
             if (shown.isEmpty() && exercises.isNotEmpty()) {
                 item { EmptyState("Aucun résultat", "Tu peux créer ton propre exercice avec le bouton +.") }
             }
-            items(shown, key = { it.id }) { e ->
+            itemsIndexed(shown, key = { _, e -> e.id }) { i, e ->
+                if (browsing && i == 0) ListTitle(if (replacing == null) "Pour toi" else "À la place")
+                if (browsing && i == SUGGESTED) ListTitle("Tous les exercices")
                 ListItem(
                     headlineContent = { Text(e.name) },
-                    leadingContent = { ExerciseThumb(e) },
+                    leadingContent = { ExercisePreview(e, 56.dp) },
                     supportingContent = { Text("${e.muscle} · ${e.equipment}") },
                     trailingContent = selected?.let { { Checkbox(e.id in it, onCheckedChange = null) } },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -107,17 +135,16 @@ private fun ExerciseList(vm: GymViewModel, modifier: Modifier, selected: List<Lo
 }
 
 @Composable
-fun ExercisesScreen(vm: GymViewModel, onOpen: (Long) -> Unit) {
-    var creating by rememberSaveable { mutableStateOf(false) }
-    Screen("Exercices", actions = {
-        IconButton({ creating = true }) { AppIcon(R.drawable.ic_add, "Créer un exercice") }
-    }) { ExerciseList(vm, Modifier.padding(it), null) { e -> onOpen(e.id) } }
-    if (creating) CreateExerciseDialog(vm) { creating = false }
-}
+private fun ListTitle(text: String) =
+    Text(text, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
-/** [single] : un appui choisit l'exercice et ferme aussitôt. */
+/** [current] : exercices déjà présents. [replacing] non null : un appui choisit l'exercice et ferme aussitôt. */
 @Composable
-fun ExercisePicker(vm: GymViewModel, single: Boolean = false, onDismiss: () -> Unit, onPick: (List<Long>) -> Unit) {
+fun ExercisePicker(
+    vm: GymViewModel, current: Set<Long>, replacing: Exercise? = null, onDismiss: () -> Unit, onPick: (List<Long>) -> Unit,
+) {
+    val single = replacing != null
+    var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(listOf<Long>()) }
     var creating by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
@@ -132,16 +159,17 @@ fun ExercisePicker(vm: GymViewModel, single: Boolean = false, onDismiss: () -> U
             }
         },
     ) { padding ->
-        ExerciseList(vm, Modifier.padding(padding), selected.takeUnless { single }) { e ->
+        ExerciseList(vm, Modifier.padding(padding), query, { query = it }, current, replacing, selected.takeUnless { single }) { e ->
             if (single) onPick(listOf(e.id)) else selected = if (e.id in selected) selected - e.id else selected + e.id
         }
     }
-    if (creating) CreateExerciseDialog(vm) { creating = false }
+    // La recherche mène droit au nouvel exercice.
+    if (creating) CreateExerciseDialog(vm, query, { creating = false }) { query = it }
 }
 
 @Composable
-private fun CreateExerciseDialog(vm: GymViewModel, onDismiss: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
+private fun CreateExerciseDialog(vm: GymViewModel, initial: String, onDismiss: () -> Unit, onCreated: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
     var muscle by rememberSaveable { mutableStateOf(muscles.first()) }
     var equipment by rememberSaveable { mutableStateOf(equipments.first()) }
     AlertDialog(
@@ -155,7 +183,7 @@ private fun CreateExerciseDialog(vm: GymViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton({ vm.createExercise(name, muscle, equipment); onDismiss() }, enabled = name.isNotBlank()) { Text("Créer") }
+            TextButton({ vm.createExercise(name, muscle, equipment); onDismiss(); onCreated(name.trim()) }, enabled = name.isNotBlank()) { Text("Créer") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
     )

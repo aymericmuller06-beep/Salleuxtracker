@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.ActiveWorkout
+import com.example.salleuxtracker.data.PULLEY
 import com.example.salleuxtracker.data.WorkoutExerciseFull
 import com.example.salleuxtracker.data.WorkoutSet
 import com.example.salleuxtracker.data.effort
@@ -166,7 +167,8 @@ private fun WorkoutEditor(
     val workout = state.full
 
     picking?.let { mode ->
-        ExercisePicker(vm, single = mode != "add", onDismiss = { picking = null }) { ids ->
+        val replacing = workout.exercises.find { "${it.item.id}" == mode }?.exercise
+        ExercisePicker(vm, workout.exercises.map { it.exercise.id }.toSet(), replacing, onDismiss = { picking = null }) { ids ->
             if (mode == "add") vm.addExercises(workout.workout.id, ids) else vm.replaceExercise(mode.toLong(), ids.first())
             picking = null
         }
@@ -183,6 +185,7 @@ private fun WorkoutEditor(
         ) {
             item(key = "header") {
                 header()
+                GymButton(vm, workout.workout)
                 NoteField(workout.workout.id, workout.workout.note, "Ajouter une note de séance…") { vm.setWorkoutNote(workout.workout.id, it) }
             }
             if (workout.exercises.isEmpty()) {
@@ -235,6 +238,7 @@ private fun ExerciseCard(
         Column(Modifier.padding(horizontal = 16.dp)) {
             NoteField(id, full.item.note, "Ajouter une note…") { vm.setExerciseNote(id, it) }
             if (!editing) RestMenu(full.item.restSeconds) { vm.setRest(id, it) }
+            if (full.exercise.equipment == PULLEY) PulleyButton(vm, state.full.workout, full)
         }
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCell("Série", Modifier.width(48.dp))
@@ -261,7 +265,7 @@ private fun SetRow(
     vm: GymViewModel, full: WorkoutExerciseFull, index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>, pr: Boolean, editing: Boolean,
 ) {
     val set = sets[index]
-    val hint = suggestion(index, sets, previous)
+    val hint = suggestion(index, sets, previous, full.item.loadFactor)
     val focus = LocalFocusManager.current
     val label = "${full.exercise.name}, série ${index + 1}"
     Row(

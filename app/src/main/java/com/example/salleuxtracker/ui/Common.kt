@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -214,6 +216,19 @@ fun ConfirmDialog(
     confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(confirm) } },
     dismissButton = { TextButton(onDismiss) { Text(dismiss) } },
 )
+
+/** Demande un nom. */
+@Composable
+fun NameDialog(title: String, confirm: String, initial: String = "", onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true) },
+        confirmButton = { TextButton({ onDismiss(); onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(confirm) } },
+        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+    )
+}
 
 @Composable
 fun EmptyState(title: String, text: String, modifier: Modifier = Modifier) = Column(

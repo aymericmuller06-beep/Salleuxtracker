@@ -5,6 +5,7 @@ import com.example.salleuxtracker.data.Effort.SEC
 
 const val CARDIO = "Cardio"
 const val STRETCH = "Étirements"
+const val PULLEY = "Poulie"
 val muscles = listOf(
     "Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Avant-bras",
     "Quadriceps", "Ischios", "Fessiers", "Adducteurs", "Mollets", "Abdos", CARDIO, STRETCH,

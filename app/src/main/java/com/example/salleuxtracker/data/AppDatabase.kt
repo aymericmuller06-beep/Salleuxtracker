@@ -9,6 +9,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
@@ -23,7 +24,7 @@ interface GymDao {
     @Query("DELETE FROM exercises") suspend fun clearExercises()
 
     @Query(
-        """SELECT w.id AS workoutId, w.startedAt AS startedAt, s.weight AS weight, s.reps AS reps
+        """SELECT w.id AS workoutId, w.startedAt AS startedAt, s.weight * we.loadFactor AS weight, s.reps AS reps
         FROM workout_sets s
         JOIN workout_exercises we ON we.id = s.workoutExerciseId
         JOIN workouts w ON w.id = we.workoutId
@@ -32,10 +33,10 @@ interface GymDao {
     )
     fun loggedSets(exerciseId: Long): Flow<List<LoggedSet>>
 
-    /** Meilleures performances des séances terminées avant [before]. */
+    /** Meilleures performances, en kilos réels, des séances terminées avant [before]. */
     @Query(
-        """SELECT we.exerciseId AS exerciseId, MAX(s.weight) AS weight,
-        MAX(CASE WHEN s.reps = 1 THEN s.weight ELSE s.weight * (1 + s.reps / 30.0) END) AS oneRm
+        """SELECT we.exerciseId AS exerciseId, MAX(s.weight * we.loadFactor) AS weight,
+        MAX(s.weight * we.loadFactor * CASE WHEN s.reps = 1 THEN 1 ELSE 1 + s.reps / 30.0 END) AS oneRm
         FROM workout_sets s
         JOIN workout_exercises we ON we.id = s.workoutExerciseId
         JOIN workouts w ON w.id = we.workoutId
@@ -116,30 +117,57 @@ interface GymDao {
     suspend fun deleteEmptyExercises(workoutId: Long)
     @Query("UPDATE workouts SET finishedAt = :now WHERE id = :id") suspend fun markFinished(id: Long, now: Long)
 
-    /** Séries de la dernière séance terminée contenant cet exercice. */
+    /** Cet exercice, tel que réalisé dans la dernière séance terminée qui le contient. */
+    @Transaction
     @Query(
-        """SELECT * FROM workout_sets WHERE workoutExerciseId =
-        (SELECT we.id FROM workout_exercises we JOIN workouts w ON w.id = we.workoutId
-         WHERE we.exerciseId = :exerciseId AND w.finishedAt IS NOT NULL
-         ORDER BY w.startedAt DESC, we.position LIMIT 1)
-        ORDER BY position""",
+        """SELECT we.* FROM workout_exercises we JOIN workouts w ON w.id = we.workoutId
+        WHERE we.exerciseId = :exerciseId AND w.finishedAt IS NOT NULL
+        ORDER BY w.startedAt DESC, we.position LIMIT 1""",
     )
-    suspend fun previousSets(exerciseId: Long): List<WorkoutSet>
+    suspend fun previousExercise(exerciseId: Long): WorkoutExerciseFull?
+
+    // Salles
+    @Query("SELECT * FROM gyms ORDER BY id") fun gyms(): Flow<List<Gym>>
+    @Query("SELECT * FROM gyms ORDER BY id") suspend fun allGyms(): List<Gym>
+    @Query("SELECT * FROM pulley_scales ORDER BY gymId, exerciseId") fun scales(): Flow<List<PulleyScale>>
+    @Query("SELECT * FROM pulley_scales ORDER BY gymId, exerciseId") suspend fun allScales(): List<PulleyScale>
+    @Insert suspend fun insert(gym: Gym): Long
+    @Upsert suspend fun upsert(scale: PulleyScale)
+    @Query("DELETE FROM pulley_scales WHERE gymId = :gymId") suspend fun clearScales(gymId: Long)
+    @Query("UPDATE gyms SET name = :name WHERE id = :id") suspend fun renameGym(id: Long, name: String)
+    @Query("UPDATE gyms SET pulleyFactor = :factor WHERE id = :id") suspend fun setPulleyFactor(id: Long, factor: Double)
+    @Query("UPDATE workouts SET gymId = NULL WHERE gymId = :id") suspend fun leaveGym(id: Long)
+    @Query("DELETE FROM gyms WHERE id = :id") suspend fun deleteGym(id: Long)
+    @Query("DELETE FROM gyms") suspend fun clearGyms()
+    @Query("UPDATE workouts SET gymId = :gymId WHERE id = :id") suspend fun setWorkoutGym(id: Long, gymId: Long?)
+    @Query("SELECT gymId FROM workouts ORDER BY startedAt DESC LIMIT 1") suspend fun lastGymId(): Long?
+
+    /** Recopie les réglages de poulie sur un exercice de séance, toute une séance ou toutes celles d'une salle (0 = non concerné). */
+    @Query(
+        """UPDATE workout_exercises SET loadFactor = CASE
+            WHEN exerciseId IN (SELECT id FROM exercises WHERE equipment = '$PULLEY') THEN COALESCE(
+                (SELECT p.factor FROM pulley_scales p JOIN workouts w ON w.gymId = p.gymId
+                    WHERE w.id = workout_exercises.workoutId AND p.exerciseId = workout_exercises.exerciseId),
+                (SELECT g.pulleyFactor FROM gyms g JOIN workouts w ON w.gymId = g.id WHERE w.id = workout_exercises.workoutId), 1)
+            ELSE 1 END
+        WHERE id = :itemId OR workoutId = :workoutId OR workoutId IN (SELECT id FROM workouts WHERE gymId = :gymId)""",
+    )
+    suspend fun refreshFactors(itemId: Long, workoutId: Long, gymId: Long)
 }
 
 @Database(
     entities = [
         Exercise::class, Routine::class, RoutineExercise::class, RoutineSet::class,
-        Workout::class, WorkoutExercise::class, WorkoutSet::class,
+        Workout::class, WorkoutExercise::class, WorkoutSet::class, Gym::class, PulleyScale::class,
     ],
-    version = 2,
+    version = 3,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): GymDao
 
     companion object {
         fun create(context: Context) = Room.databaseBuilder(context, AppDatabase::class.java, "salleux.db")
-            .addMigrations(MIGRATION_1_2).addCallback(Seed).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3).addCallback(Seed).build()
     }
 
     /** Ajoute les exercices fournis qui manquent, à chaque ouverture : une mise à jour de l'app enrichit aussi les bases existantes. */

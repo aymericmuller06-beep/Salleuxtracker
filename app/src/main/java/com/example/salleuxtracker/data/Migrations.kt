@@ -3,6 +3,20 @@ package com.example.salleuxtracker.data
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/** v3 : salles et équivalence des poulies. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) = listOf(
+        "CREATE TABLE gyms (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, pulleyFactor REAL NOT NULL)",
+        """CREATE TABLE pulley_scales (gymId INTEGER NOT NULL, exerciseId INTEGER NOT NULL, factor REAL NOT NULL,
+            PRIMARY KEY(gymId, exerciseId),
+            FOREIGN KEY(gymId) REFERENCES gyms(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+            FOREIGN KEY(exerciseId) REFERENCES exercises(id) ON UPDATE NO ACTION ON DELETE CASCADE)""",
+        "CREATE INDEX index_pulley_scales_exerciseId ON pulley_scales (exerciseId)",
+        "ALTER TABLE workouts ADD COLUMN gymId INTEGER",
+        "ALTER TABLE workout_exercises ADD COLUMN loadFactor REAL NOT NULL DEFAULT 1",
+    ).forEach(db::execSQL)
+}
+
 /** v2 : types de série, notes, records, et objectifs poids/reps série par série. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) = listOf(

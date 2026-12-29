@@ -52,6 +52,14 @@ class GymViewModel(application: Application) : AndroidViewModel(application) {
     fun loggedSets(exerciseId: Long) = repo.loggedSets(exerciseId)
     fun createExercise(name: String, muscle: String, equipment: String) = write(true) { createExercise(name, muscle, equipment) }
 
+    val gyms = repo.gyms.state(emptyList())
+    val scales = repo.scales.state(emptyList())
+    fun addGym(name: String, workoutId: Long? = null) = write(true) { addGym(name, workoutId) }
+    fun renameGym(id: Long, name: String) = write(true) { renameGym(id, name) }
+    fun deleteGym(id: Long) = write(true) { deleteGym(id) }
+    fun setWorkoutGym(workoutId: Long, gymId: Long?) = write { setWorkoutGym(workoutId, gymId) }
+    fun setPulley(gymId: Long, exerciseId: Long, factor: Double, all: Boolean) = write(true) { setPulley(gymId, exerciseId, factor, all) }
+
     suspend fun loadRoutine(id: Long) = repo.routine(id)
     fun saveRoutine(id: Long, name: String, items: List<ExerciseDraft>) = write(true) { saveRoutine(id, name, items) }
     fun duplicateRoutine(id: Long) = write(true) { duplicateRoutine(id) }

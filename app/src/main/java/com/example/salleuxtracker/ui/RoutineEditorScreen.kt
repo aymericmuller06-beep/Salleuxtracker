@@ -88,7 +88,7 @@ fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
     }
 
     if (picking) {
-        ExercisePicker(vm, onDismiss = { picking = false }) { ids ->
+        ExercisePicker(vm, items.map { it.exerciseId }.toSet(), onDismiss = { picking = false }) { ids ->
             edit(items + ids.map { ExerciseDraft(it) })
             picking = false
         }
