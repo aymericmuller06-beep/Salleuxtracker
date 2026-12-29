@@ -51,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.ActiveWorkout
+import com.example.salleuxtracker.data.Effort
+import com.example.salleuxtracker.data.Load
+import com.example.salleuxtracker.data.MACHINE
 import com.example.salleuxtracker.data.PULLEY
 import com.example.salleuxtracker.data.WorkoutExerciseFull
 import com.example.salleuxtracker.data.WorkoutSet
@@ -58,12 +61,15 @@ import com.example.salleuxtracker.data.effort
 import com.example.salleuxtracker.data.formatClock
 import com.example.salleuxtracker.data.formatSet
 import com.example.salleuxtracker.data.formatWeight
+import com.example.salleuxtracker.data.load
 import com.example.salleuxtracker.data.parseWeight
 import com.example.salleuxtracker.data.suggestion
 import com.example.salleuxtracker.ui.theme.Accent
-import com.example.salleuxtracker.ui.theme.Forest
-import com.example.salleuxtracker.ui.theme.ForestDark
 import com.example.salleuxtracker.ui.theme.Gold
+import com.example.salleuxtracker.ui.theme.OnAccent
+import com.example.salleuxtracker.ui.theme.OnPrimary
+import com.example.salleuxtracker.ui.theme.Primary
+import com.example.salleuxtracker.ui.theme.PrimaryDark
 
 /** Séance en cours. */
 @Composable
@@ -95,7 +101,7 @@ fun WorkoutScreen(vm: GymViewModel, onClose: () -> Unit, onFinished: (Long) -> U
     )
 
     when {
-        dialog == "finish" && workout.doneSets.isNotEmpty() -> FinishDialog(state, { dialog = null }) { updateRoutine ->
+        dialog == "finish" && workout.exercises.any { e -> e.sets.any { it.done || it.timerStart != null } } -> FinishDialog(state, { dialog = null }) { updateRoutine ->
             dialog = null
             vm.finishWorkout(id, updateRoutine) { onFinished(id) }
         }
@@ -113,7 +119,8 @@ fun WorkoutScreen(vm: GymViewModel, onClose: () -> Unit, onFinished: (Long) -> U
 @Composable
 private fun FinishDialog(state: ActiveWorkout, onDismiss: () -> Unit, onFinish: (Boolean) -> Unit) {
     var update by rememberSaveable { mutableStateOf(true) }
-    val undone = state.full.exercises.sumOf { it.sets.size } - state.full.doneSets.size
+    // Un chrono encore en marche sera arrêté et enregistré.
+    val undone = state.full.exercises.sumOf { e -> e.sets.count { !it.done && it.timerStart == null } }
     val fromRoutine = state.full.workout.routineId != null
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -163,8 +170,13 @@ private fun WorkoutEditor(
 ) {
     // "add", ou l'id de l'exercice à remplacer.
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    var linking by rememberSaveable { mutableStateOf<Long?>(null) }
     val listState = rememberLazyListState()
     val workout = state.full
+    linking?.let { id ->
+        val free = workout.blocks.filter { it.size == 1 }.map { it.single() }.filter { it.item.id != id && it.exercise.effort != Effort.TIMER }
+        PartnerDialog(free.map { it.item.id to it.exercise }, { linking = null }) { vm.linkSuperset(id, it) }
+    }
 
     picking?.let { mode ->
         val replacing = workout.exercises.find { "${it.item.id}" == mode }?.exercise
@@ -185,18 +197,31 @@ private fun WorkoutEditor(
         ) {
             item(key = "header") {
                 header()
-                GymButton(vm, workout.workout)
                 NoteField(workout.workout.id, workout.workout.note, "Ajouter une note de séance…") { vm.setWorkoutNote(workout.workout.id, it) }
             }
             if (workout.exercises.isEmpty()) {
                 item(key = "empty") { EmptyState("C'est parti", "Ajoute un premier exercice pour commencer.") }
             }
-            val exercises = workout.sortedExercises
-            itemsIndexed(exercises, key = { _, e -> e.item.id }) { i, exercise ->
-                ExerciseCard(
-                    vm, exercise, state, editing, first = i == 0, last = i == exercises.lastIndex,
-                    onReplace = { picking = "${exercise.item.id}" },
-                )
+            val blocks = workout.blocks
+            itemsIndexed(blocks, key = { _, b -> b.first().item.id }) { i, block ->
+                val first = block.first().item
+                val moves = buildList {
+                    if (i > 0) add("Monter" to { vm.moveExercise(first.id, -1) })
+                    if (i < blocks.lastIndex) add("Descendre" to { vm.moveExercise(first.id, 1) })
+                }
+                if (block.size == 1) {
+                    val link = if (block.single().exercise.effort == Effort.TIMER) emptyList() else listOf("Mettre en superset" to { linking = first.id })
+                    ExerciseCard(vm, block.single(), state, editing, moves + link) { picking = "${first.id}" }
+                } else SupersetCard(
+                    moves + listOf("Ajouter un exercice" to { linking = first.id }, "Défaire le superset" to { vm.unlinkSuperset(first.id) }),
+                    footer = {
+                        if (!editing) Box(Modifier.padding(horizontal = 10.dp)) {
+                            RestMenu(first.restSeconds, "Repos en fin de superset") { rest -> block.forEach { vm.setRest(it.item.id, rest) } }
+                        }
+                    },
+                ) {
+                    block.forEach { e -> key(e.item.id) { ExerciseCard(vm, e, state, editing, emptyList(), inSuperset = true) { picking = "${e.item.id}" } } }
+                }
             }
             item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -211,11 +236,12 @@ private fun WorkoutEditor(
 @Composable
 private fun ExerciseCard(
     vm: GymViewModel, full: WorkoutExerciseFull, state: ActiveWorkout, editing: Boolean,
-    first: Boolean, last: Boolean, onReplace: () -> Unit,
+    actions: List<Pair<String, () -> Unit>>, inSuperset: Boolean = false, onReplace: () -> Unit,
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     val sets = full.sortedSets
     val id = full.item.id
+    val timer = full.exercise.effort == Effort.TIMER
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
     ) {
@@ -227,23 +253,25 @@ private fun ExerciseCard(
             }
             MenuButton(
                 "Options de ${full.exercise.name}",
-                buildList {
-                    if (!first) add("Monter" to { vm.moveExercise(id, -1) })
-                    if (!last) add("Descendre" to { vm.moveExercise(id, 1) })
-                    add("Remplacer l'exercice" to onReplace)
-                    add("Retirer" to { confirmRemove = true })
-                },
+                actions + listOf("Remplacer l'exercice" to onReplace, "Retirer" to { confirmRemove = true }),
             )
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
             NoteField(id, full.item.note, "Ajouter une note…") { vm.setExerciseNote(id, it) }
-            if (!editing) RestMenu(full.item.restSeconds) { vm.setRest(id, it) }
-            if (full.exercise.equipment == PULLEY) PulleyButton(vm, state.full.workout, full)
+            if (!editing && !inSuperset && !timer) RestMenu(full.item.restSeconds) { vm.setRest(id, it) }
+            if (full.exercise.equipment == PULLEY) WeightMatchButton(vm, full)
+            if (full.exercise.equipment == MACHINE) MachineSettings(full.exercise) { vm.setMachineSettings(full.exercise.id, it) }
+        }
+        if (timer) {
+            val last = state.previous[full.exercise.id]?.firstOrNull()?.reps
+            // Pendant la séance, un seul chrono suffit.
+            (if (editing) sets else sets.take(1)).forEach { key(it.id) { TimerRow(vm, it, last, editing) } }
+            return@Column
         }
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCell("Série", Modifier.width(48.dp))
             HeaderCell(if (editing) "" else "Précédent", Modifier.weight(1f))
-            HeaderCell("Kg", Modifier.width(76.dp))
+            if (full.exercise.load != Load.NONE) HeaderCell(full.exercise.load.header, Modifier.width(76.dp))
             HeaderCell(full.exercise.effort.header, Modifier.width(62.dp))
             HeaderCell("", Modifier.width(52.dp))
         }
@@ -269,20 +297,20 @@ private fun SetRow(
     val focus = LocalFocusManager.current
     val label = "${full.exercise.name}, série ${index + 1}"
     Row(
-        Modifier.fillMaxWidth().background(if (set.done) ForestDark else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().background(if (set.done) PrimaryDark else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SetBadge(sets.map { it.type }, index, { vm.setType(set.id, it) }) { vm.deleteSet(set.id) }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             if (pr) AppIcon(R.drawable.ic_trophy, "Record battu", Modifier.size(18.dp).padding(end = 2.dp), Gold)
             Text(
-                previous.getOrNull(index)?.let { formatSet(it.weight, it.reps, full.exercise.effort) } ?: if (pr) "Record" else if (editing) "" else "–",
+                previous.getOrNull(index)?.let { full.exercise.formatSet(it.weight, it.reps) } ?: if (pr) "Record" else if (editing) "" else "–",
                 textAlign = TextAlign.Center, maxLines = 1,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        NumberField(
-            set.weight?.let(::formatWeight).orEmpty(), hint.weight?.let(::formatWeight) ?: "0", "$label, poids", true,
+        if (full.exercise.load != Load.NONE) NumberField(
+            set.weight?.let(::formatWeight).orEmpty(), hint.weight?.let(::formatWeight) ?: "0", "$label, ${full.exercise.load.header}", true,
             Modifier.width(76.dp),
         ) { vm.setWeight(set.id, parseWeight(it)) }
         NumberField(
@@ -293,7 +321,7 @@ private fun SetRow(
             checked = set.done,
             onCheckedChange = { checked ->
                 focus.clearFocus()
-                if (checked) vm.check(set.id, hint, if (editing) 0 else full.item.restSeconds) else vm.uncheck(set.id)
+                if (checked) vm.check(set.id, hint, resting = !editing) else vm.uncheck(set.id)
             },
             enabled = set.done || (set.reps ?: hint.reps ?: 0) > 0,
             modifier = Modifier.width(52.dp).semantics { contentDescription = "Valider $label" },
@@ -301,10 +329,52 @@ private fun SetRow(
             colors = IconButtonDefaults.filledIconToggleButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                checkedContainerColor = Forest,
-                checkedContentColor = Color.White,
+                checkedContainerColor = Primary,
+                checkedContentColor = OnPrimary,
             ),
         ) { AppIcon(R.drawable.ic_check, null) }
+    }
+}
+
+/** Échauffement : un chrono qui compte, et rien d'autre. Il continue même si on quitte l'écran. */
+@Composable
+private fun TimerRow(vm: GymViewModel, set: WorkoutSet, last: Int?, editing: Boolean) {
+    var fixing by remember { mutableStateOf(false) }
+    val start = set.timerStart
+    val seconds = if (start == null) (set.reps ?: 0).toLong() else (rememberNow(500, System::currentTimeMillis) - start) / 1000
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(formatClock(seconds), style = MaterialTheme.typography.displaySmall, color = if (start != null || set.done) Accent else MaterialTheme.colorScheme.onSurface)
+            if (last != null && !editing) {
+                Text("Dernière fois : ${formatClock(last.toLong())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        when {
+            editing -> Unit
+            start != null -> PrimaryButton("Arrêter", icon = R.drawable.ic_check) { vm.stopTimer(set.id) }
+            set.done -> SoftButton("Reprendre", icon = R.drawable.ic_play) { vm.startTimer(set.id) }
+            else -> PrimaryButton("Lancer", icon = R.drawable.ic_play) { vm.startTimer(set.id) }
+        }
+        MenuButton("Options du chrono", listOf("Corriger la durée" to { fixing = true }, "Remettre à zéro" to { vm.setTimer(set.id, null) }), if (editing) setOf("Remettre à zéro") else emptySet())
+    }
+    if (fixing) {
+        var minutes by remember { mutableStateOf("${seconds / 60}") }
+        var rest by remember { mutableStateOf("%02d".format(seconds % 60)) }
+        val total = (minutes.toIntOrNull() ?: 0) * 60 + (rest.toIntOrNull() ?: 0)
+        AlertDialog(
+            onDismissRequest = { fixing = false },
+            title = { Text("Durée") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumberField(minutes, "0", "Minutes", false, Modifier.width(76.dp)) { minutes = it }
+                    Text("min")
+                    NumberField(rest, "0", "Secondes", false, Modifier.width(76.dp)) { rest = it }
+                    Text("s")
+                }
+            },
+            confirmButton = { TextButton({ fixing = false; vm.setTimer(set.id, total) }, enabled = total > 0) { Text("Enregistrer") } },
+            dismissButton = { TextButton({ fixing = false }) { Text("Annuler") } },
+        )
     }
 }
 
@@ -320,8 +390,8 @@ private fun RestBar(vm: GymViewModel) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-            Box(Modifier.fillMaxWidth((left.toFloat() / rest.totalMs).coerceIn(0f, 1f)).fillMaxHeight().background(Forest))
-            Text(formatClock((left + 999) / 1000), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Box(Modifier.fillMaxWidth((left.toFloat() / rest.totalMs).coerceIn(0f, 1f)).fillMaxHeight().background(Primary))
+            Text(formatClock((left + 999) / 1000), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleLarge, color = OnPrimary)
         }
         IconButton(vm.rest::stop) { AppIcon(R.drawable.ic_close, "Passer le repos", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -344,15 +414,13 @@ fun ActiveWorkoutBar(vm: GymViewModel, onOpen: () -> Unit) {
         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (rest == null) full.workout.name else "Repos", Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium, color = OnBar, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium, color = OnAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 formatClock(rest?.let { (it.leftMs + 999) / 1000 } ?: ((now - full.workout.startedAt) / 1000)),
-                Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge, color = OnBar,
+                Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge, color = OnAccent,
             )
-            AppIcon(R.drawable.ic_play, null, tint = OnBar)
+            AppIcon(R.drawable.ic_play, null, tint = OnAccent)
         }
     }
 }
-
-private val OnBar = Color(0xFF06281A)

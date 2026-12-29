@@ -3,6 +3,30 @@ package com.example.salleuxtracker.data
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/** v5 : plus de salles, la correspondance de poids suffit ; réglages de machine. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) = listOf(
+        "ALTER TABLE exercises ADD COLUMN settings TEXT NOT NULL DEFAULT ''",
+        "DROP TABLE pulley_scales",
+        "DROP TABLE gyms",
+        """CREATE TABLE workouts_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, startedAt INTEGER NOT NULL,
+            finishedAt INTEGER, note TEXT NOT NULL DEFAULT '', routineId INTEGER)""",
+        "INSERT INTO workouts_new SELECT id, name, startedAt, finishedAt, note, routineId FROM workouts",
+        "DROP TABLE workouts",
+        "ALTER TABLE workouts_new RENAME TO workouts",
+    ).forEach(db::execSQL)
+}
+
+/** v4 : dossiers de routines, supersets et chrono d'échauffement. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) = listOf(
+        "ALTER TABLE routines ADD COLUMN folder TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE routine_exercises ADD COLUMN superset INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE workout_exercises ADD COLUMN superset INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE workout_sets ADD COLUMN timerStart INTEGER",
+    ).forEach(db::execSQL)
+}
+
 /** v3 : salles et équivalence des poulies. */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) = listOf(

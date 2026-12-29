@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.WorkoutFull
 import com.example.salleuxtracker.ui.theme.Accent
-import com.example.salleuxtracker.ui.theme.Forest
+import com.example.salleuxtracker.ui.theme.OnPrimary
+import com.example.salleuxtracker.ui.theme.Primary
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -108,7 +109,7 @@ fun MonthCalendar(history: List<WorkoutFull>, modifier: Modifier = Modifier, onO
 private fun Day(day: LocalDate, today: Boolean, workouts: List<WorkoutFull>, onClick: (List<WorkoutFull>) -> Unit) {
     val done = workouts.isNotEmpty()
     Box(
-        Modifier.size(40.dp).clip(CircleShape).background(if (done) Forest else Color.Transparent)
+        Modifier.size(40.dp).clip(CircleShape).background(if (done) Primary else Color.Transparent)
             .then(if (today) Modifier.border(2.dp, Accent, CircleShape) else Modifier)
             .then(
                 if (done) Modifier.clickable { onClick(workouts) }.semantics { contentDescription = "Séance : ${workouts.joinToString { it.workout.name }}" }
@@ -116,6 +117,6 @@ private fun Day(day: LocalDate, today: Boolean, workouts: List<WorkoutFull>, onC
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text("${day.dayOfMonth}", style = MaterialTheme.typography.labelLarge, color = if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${day.dayOfMonth}", style = MaterialTheme.typography.labelLarge, color = if (done) OnPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

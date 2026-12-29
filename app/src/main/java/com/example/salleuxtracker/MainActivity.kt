@@ -3,6 +3,7 @@ package com.example.salleuxtracker
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,7 +15,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +47,9 @@ import com.example.salleuxtracker.ui.EditWorkoutScreen
 import com.example.salleuxtracker.ui.ExerciseDetailScreen
 import com.example.salleuxtracker.ui.GymViewModel
 import com.example.salleuxtracker.ui.HistoryScreen
+import com.example.salleuxtracker.ui.LoadingScreen
 import com.example.salleuxtracker.ui.ProfileScreen
+import com.example.salleuxtracker.ui.ImportScreen
 import com.example.salleuxtracker.ui.RoutineEditorScreen
 import com.example.salleuxtracker.ui.StatsScreen
 import com.example.salleuxtracker.ui.TrainScreen
@@ -53,17 +59,26 @@ import com.example.salleuxtracker.ui.theme.SalleuxTrackerTheme
 
 class MainActivity : ComponentActivity() {
     private var openWorkout by mutableStateOf(false)
+    /** Export Hevy partagé vers l'app. */
+    private var sharedFile by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        if (savedInstanceState == null) openWorkout = intent.getBooleanExtra(OPEN_WORKOUT, false)
-        setContent { SalleuxTrackerTheme { SalleuxTrackerApp(openWorkout, { openWorkout = false }) } }
+        if (savedInstanceState == null) {
+            openWorkout = intent.getBooleanExtra(OPEN_WORKOUT, false)
+            sharedFile = intent.sharedFile()
+        }
+        setContent { SalleuxTrackerTheme { SalleuxTrackerApp(openWorkout, { openWorkout = false }, sharedFile, { sharedFile = null }) } }
     }
+
+    private fun Intent.sharedFile() =
+        if (action == Intent.ACTION_SEND) IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java) else null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(OPEN_WORKOUT, false)) openWorkout = true
+        intent.sharedFile()?.let { sharedFile = it }
     }
 
     companion object {
@@ -72,7 +87,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
-    STATS("Stats", R.drawable.ic_chart),
+    STATS("Accueil", R.drawable.ic_home),
     TRAIN("Séance", R.drawable.ic_fitness),
     HISTORY("Historique", R.drawable.ic_history),
     PROFILE("Profil", R.drawable.ic_person),
@@ -99,7 +114,9 @@ private fun BackgroundWorkout(vm: GymViewModel) {
 }
 
 @Composable
-fun SalleuxTrackerApp(openWorkout: Boolean, onOpened: () -> Unit, vm: GymViewModel = viewModel()) {
+fun SalleuxTrackerApp(
+    openWorkout: Boolean, onOpened: () -> Unit, sharedFile: Uri?, onFileRead: () -> Unit, vm: GymViewModel = viewModel(),
+) {
     val nav = rememberNavController()
     // popBackStack ciblé : un double appui ne peut pas dépiler l'accueil.
     val back: () -> Unit = { if (nav.previousBackStackEntry != null) nav.popBackStack() }
@@ -114,10 +131,29 @@ fun SalleuxTrackerApp(openWorkout: Boolean, onOpened: () -> Unit, vm: GymViewMod
         }
     }
 
+    LaunchedEffect(sharedFile) {
+        if (sharedFile != null) {
+            vm.openHevy(sharedFile)
+            onFileRead()
+        }
+    }
+    val hevy by vm.hevy.collectAsStateWithLifecycle()
+    LaunchedEffect(hevy != null) { if (hevy != null) open("import") }
+    val hevyError by vm.hevyError.collectAsStateWithLifecycle()
+    hevyError?.let {
+        AlertDialog(
+            onDismissRequest = vm::dismissHevyError, title = { Text("Import impossible") }, text = { Text(it) },
+            confirmButton = { TextButton(vm::dismissHevyError) { Text("OK") } },
+        )
+    }
+
     NavHost(nav, startDestination = "main") {
+        composable("import") { ImportScreen(vm, back) }
         composable("main") {
             val ready by vm.ready.collectAsStateWithLifecycle()
-            if (!ready) return@composable
+            // Le logo se dessine à l'ouverture seulement.
+            var opened by rememberSaveable { mutableStateOf(false) }
+            if (!ready || !opened) return@composable LoadingScreen { opened = true }
             var tab by rememberSaveable { mutableStateOf(Tab.STATS) }
             val history by vm.history.collectAsStateWithLifecycle()
             // Historique est grisé tant qu'il est vide.
@@ -134,7 +170,7 @@ fun SalleuxTrackerApp(openWorkout: Boolean, onOpened: () -> Unit, vm: GymViewMod
                 Column {
                     Box(Modifier.weight(1f)) {
                         when (shown) {
-                            Tab.STATS -> StatsScreen(vm, { tab = Tab.TRAIN }, { tab = Tab.HISTORY }) { open("exercise/$it") }
+                            Tab.STATS -> StatsScreen(vm, { tab = Tab.TRAIN }, { open("workout") }, { tab = Tab.HISTORY }) { open("exercise/$it") }
                             Tab.TRAIN -> TrainScreen(vm, { open("workout") }) { open("routine/$it") }
                             Tab.HISTORY -> HistoryScreen(vm) { open("history/$it") }
                             Tab.PROFILE -> ProfileScreen(vm)

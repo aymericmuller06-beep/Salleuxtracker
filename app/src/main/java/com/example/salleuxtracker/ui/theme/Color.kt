@@ -1,36 +1,49 @@
 package com.example.salleuxtracker.ui.theme
 
+import androidx.annotation.ColorRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
+import com.example.salleuxtracker.R
 
-val Background = Color(0xFF0B0E11)
-val CardColor = Color(0xFF161A21)
-val FieldColor = Color(0xFF20262F)
-val Muted = Color(0xFF9AA4B0)
+// Les valeurs sont dans res/values/colors.xml, seul endroit que l'icône et l'écran de lancement savent lire aussi.
 
-/** Vert forêt : fonds de boutons et de cartes mises en avant (texte blanc dessus). */
-val Forest = Color(0xFF1C7A4A)
-val ForestDeep = Color(0xFF12472D)
-val ForestDark = Color(0xFF10291E)
+val Background: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.background)
+val CardColor: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.card)
+val FieldColor: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.field)
 
-/** Vert clair : textes et chiffres d'accent sur fond sombre. */
-val Accent = Color(0xFF52D08F)
-val Gold = Color(0xFFF2C14E)
+/** Fonds de boutons et de cartes mises en avant ; textes en [OnPrimary]. */
+val Primary: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.primary)
+val PrimaryDeep: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.primary_deep)
+val PrimaryDark: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.primary_dark)
+val OnPrimary: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.on_primary)
+
+/** Textes et chiffres d'accent sur fond sombre ; [OnAccent] s'écrit dessus. */
+val Accent: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.accent)
+val OnAccent: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.on_accent)
+val Gold: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.gold)
 
 /** Teinte des vignettes ; le nom du muscle est toujours écrit à côté. */
-fun muscleColor(muscle: String) = when (muscle) {
-    "Pectoraux" -> Color(0xFF2E9E62)
-    "Dos" -> Color(0xFF2F7FB8)
-    "Épaules" -> Color(0xFFC98A2B)
-    "Biceps" -> Color(0xFF7A63C7)
-    "Triceps" -> Color(0xFFB4568F)
-    "Quadriceps" -> Color(0xFF1F9A98)
-    "Ischios" -> Color(0xFF8A9A2F)
-    "Fessiers" -> Color(0xFFC4603F)
-    "Avant-bras" -> Color(0xFF9C6B4A)
-    "Adducteurs" -> Color(0xFFB5506A)
-    "Cardio" -> Color(0xFFC94F4F)
-    "Étirements" -> Color(0xFF5E8C7E)
-    "Mollets" -> Color(0xFF5A78C9)
-    "Abdos" -> Color(0xFFB79A2C)
-    else -> Forest
+@Composable
+@ReadOnlyComposable
+fun muscleColor(muscle: String): Color = colorResource(muscleRes(muscle))
+
+@ColorRes
+private fun muscleRes(muscle: String) = when (muscle) {
+    "Pectoraux" -> R.color.muscle_pectoraux
+    "Dos" -> R.color.muscle_dos
+    "Épaules" -> R.color.muscle_epaules
+    "Biceps" -> R.color.muscle_biceps
+    "Triceps" -> R.color.muscle_triceps
+    "Quadriceps" -> R.color.muscle_quadriceps
+    "Ischios" -> R.color.muscle_ischios
+    "Fessiers" -> R.color.muscle_fessiers
+    "Avant-bras" -> R.color.muscle_avant_bras
+    "Adducteurs" -> R.color.muscle_adducteurs
+    "Cardio" -> R.color.muscle_cardio
+    "Étirements" -> R.color.muscle_etirements
+    "Mollets" -> R.color.muscle_mollets
+    "Abdos" -> R.color.muscle_abdos
+    else -> R.color.primary
 }

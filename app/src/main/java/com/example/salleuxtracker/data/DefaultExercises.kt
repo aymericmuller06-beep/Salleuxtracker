@@ -2,10 +2,13 @@ package com.example.salleuxtracker.data
 
 import com.example.salleuxtracker.data.Effort.MIN
 import com.example.salleuxtracker.data.Effort.SEC
+import com.example.salleuxtracker.data.Effort.TIMER
 
 const val CARDIO = "Cardio"
 const val STRETCH = "Étirements"
 const val PULLEY = "Poulie"
+const val MACHINE = "Machine"
+const val WARM_UP = "Échauffement"
 val muscles = listOf(
     "Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Avant-bras",
     "Quadriceps", "Ischios", "Fessiers", "Adducteurs", "Mollets", "Abdos", CARDIO, STRETCH,
@@ -13,30 +16,35 @@ val muscles = listOf(
 val equipments = listOf("Barre", "Haltères", "Kettlebell", "Machine", "Poulie", "Élastique", "Poids du corps", "Autre")
 
 /** Ce que compte une série ; stocké dans la colonne « reps ». */
-enum class Effort(val header: String, val unit: String) { REPS("Reps", "reps"), SEC("Sec", "s"), MIN("Min", "min") }
+enum class Effort(val header: String, val unit: String) {
+    REPS("Reps", "reps"), SEC("Sec", "s"), MIN("Min", "min"),
+    /** Un simple chrono, en secondes : ni poids ni répétitions. */
+    TIMER("Durée", "s"),
+}
 
 /** [slug] : assets/exercises/<slug>.txt, un tracé SVG 512 × 512. */
 internal data class CatalogExercise(
     val slug: String, val name: String, val muscle: String, val equipment: String, val effort: Effort = Effort.REPS,
 )
 
-/** Exercices fournis. Le nom sert de clé : renommer une ligne créerait un doublon chez les utilisateurs existants. */
+/** Exercices fournis. Le nom sert de clé : une ligne renommée ou retirée doit passer par [renamed]. */
 internal val catalog: List<CatalogExercise> = listOf(
     // Pectoraux
     CatalogExercise("bench-press", "Développé couché", "Pectoraux", "Barre"),
     CatalogExercise("dumbbell-bench-press", "Développé couché haltères", "Pectoraux", "Haltères"),
-    CatalogExercise("incline-bench-press", "Développé incliné", "Pectoraux", "Barre"),
-    CatalogExercise("incline-dumbbell-press", "Développé incliné haltères", "Pectoraux", "Haltères"),
+    CatalogExercise("incline-bench-press", "Développé couché incliné", "Pectoraux", "Barre"),
+    CatalogExercise("incline-dumbbell-press", "Développé couché incliné haltères", "Pectoraux", "Haltères"),
     CatalogExercise("machine-chest-press", "Développé machine", "Pectoraux", "Machine"),
-    CatalogExercise("cable-fly", "Écarté poulie", "Pectoraux", "Poulie"),
+    CatalogExercise("cable-fly", "Écarté poulie haute vis-à-vis", "Pectoraux", "Poulie"),
+    CatalogExercise("low-cable-fly", "Écarté poulie basse vis-à-vis", "Pectoraux", "Poulie"),
     CatalogExercise("pec-deck", "Pec deck", "Pectoraux", "Machine"),
     CatalogExercise("chest-dip", "Dips", "Pectoraux", "Poids du corps"),
     CatalogExercise("push-up", "Pompes", "Pectoraux", "Poids du corps"),
-    CatalogExercise("decline-bench-press", "Développé décliné", "Pectoraux", "Barre"),
+    CatalogExercise("decline-bench-press", "Développé couché décliné", "Pectoraux", "Barre"),
     CatalogExercise("weighted-push-up", "Pompes lestées", "Pectoraux", "Poids du corps"),
     CatalogExercise("dumbbell-fly", "Écarté couché haltères", "Pectoraux", "Haltères"),
     CatalogExercise("incline-cable-fly", "Écarté incliné poulie", "Pectoraux", "Poulie"),
-    CatalogExercise("decline-dumbbell-press", "Développé décliné haltères", "Pectoraux", "Haltères"),
+    CatalogExercise("decline-dumbbell-press", "Développé couché décliné haltères", "Pectoraux", "Haltères"),
     CatalogExercise("smith-machine-bench-press", "Développé couché Smith machine", "Pectoraux", "Machine"),
     CatalogExercise("weighted-dip", "Dips lestés", "Pectoraux", "Poids du corps"),
     CatalogExercise("incline-push-up", "Pompes inclinées", "Pectoraux", "Poids du corps"),
@@ -54,15 +62,18 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("deadlift", "Soulevé de terre", "Dos", "Barre"),
     CatalogExercise("pull-up", "Tractions", "Dos", "Poids du corps"),
     CatalogExercise("lat-pulldown", "Tirage vertical", "Dos", "Poulie"),
+    CatalogExercise("reverse-grip-lat-pulldown", "Tirage vertical supination", "Dos", "Poulie"),
     CatalogExercise("seated-row", "Tirage horizontal", "Dos", "Poulie"),
     CatalogExercise("barbell-row", "Rowing barre", "Dos", "Barre"),
-    CatalogExercise("one-arm-dumbbell-row", "Rowing haltère", "Dos", "Haltères"),
+    CatalogExercise("one-arm-dumbbell-row", "Rowing haltère unilatéral", "Dos", "Haltères"),
     CatalogExercise("machine-row", "Rowing machine", "Dos", "Machine"),
+    CatalogExercise("single-arm-machine-row", "Rowing machine unilatéral", "Dos", "Machine"),
     CatalogExercise("straight-arm-pulldown", "Pull-over poulie", "Dos", "Poulie"),
     CatalogExercise("dumbbell-shrug", "Shrugs", "Dos", "Haltères"),
     CatalogExercise("back-extension", "Extension lombaire", "Dos", "Poids du corps"),
     CatalogExercise("t-bar-row", "Rowing T-bar", "Dos", "Machine"),
     CatalogExercise("dumbbell-bent-over-row", "Rowing haltères buste penché", "Dos", "Haltères"),
+    CatalogExercise("incline-dumbbell-row", "Rowing haltères sur banc incliné", "Dos", "Haltères"),
     CatalogExercise("chest-supported-row", "Rowing buste appuyé", "Dos", "Machine"),
     CatalogExercise("close-grip-lat-pulldown", "Tirage vertical prise serrée", "Dos", "Poulie"),
     CatalogExercise("assisted-pull-up", "Tractions assistées", "Dos", "Machine"),
@@ -72,7 +83,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("pendlay-row", "Rowing Pendlay", "Dos", "Barre"),
     CatalogExercise("inverted-row", "Rowing inversé", "Dos", "Poids du corps"),
     CatalogExercise("meadows-row", "Rowing Meadows", "Dos", "Barre"),
-    CatalogExercise("single-arm-cable-row", "Tirage horizontal à un bras", "Dos", "Poulie"),
+    CatalogExercise("single-arm-cable-row", "Tirage unilatéral à la poulie", "Dos", "Poulie"),
     CatalogExercise("wide-grip-lat-pulldown", "Tirage vertical prise large", "Dos", "Poulie"),
     CatalogExercise("neutral-grip-pull-up", "Tractions prise neutre", "Dos", "Poids du corps"),
     CatalogExercise("assisted-chin-up", "Tractions supination assistées", "Dos", "Machine"),
@@ -81,7 +92,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("doorway-row", "Rowing encadrement de porte", "Dos", "Poids du corps"),
     CatalogExercise("towel-row", "Rowing serviette", "Dos", "Autre"),
     CatalogExercise("prone-y-raise", "Élévations en Y au sol", "Dos", "Poids du corps"),
-    CatalogExercise("prone-t-raise", "Élévations en T au sol", "Dos", "Poids du corps"),
+    CatalogExercise("bench-t-raise", "Élévations en T sur banc", "Dos", "Haltères"),
     CatalogExercise("superman", "Superman", "Dos", "Poids du corps"),
     CatalogExercise("superman-hold", "Superman statique", "Dos", "Poids du corps", SEC),
     CatalogExercise("reverse-snow-angel", "Ange inversé", "Dos", "Poids du corps"),
@@ -95,15 +106,15 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("banded-lat-pulldown", "Tirage vertical élastique", "Dos", "Élastique"),
     // Épaules
     CatalogExercise("overhead-press", "Développé militaire", "Épaules", "Barre"),
-    CatalogExercise("seated-dumbbell-press", "Développé épaules haltères", "Épaules", "Haltères"),
+    CatalogExercise("seated-dumbbell-press", "Développé épaules haltères assis", "Épaules", "Haltères"),
     CatalogExercise("machine-shoulder-press", "Développé épaules machine", "Épaules", "Machine"),
-    CatalogExercise("lateral-raise", "Élévations latérales", "Épaules", "Haltères"),
+    CatalogExercise("lateral-raise", "Élévations latérales haltères", "Épaules", "Haltères"),
     CatalogExercise("cable-lateral-raise", "Élévations latérales poulie", "Épaules", "Poulie"),
     CatalogExercise("bent-over-rear-delt-raise", "Oiseau haltères", "Épaules", "Haltères"),
     CatalogExercise("face-pull", "Face pull", "Épaules", "Poulie"),
+    CatalogExercise("seated-face-pull", "Face pull assis", "Épaules", "Poulie"),
     CatalogExercise("arnold-press", "Développé Arnold", "Épaules", "Haltères"),
     CatalogExercise("front-raise", "Élévations frontales haltères", "Épaules", "Haltères"),
-    CatalogExercise("rear-delt-fly", "Écarté arrière haltères", "Épaules", "Haltères"),
     CatalogExercise("reverse-pec-deck", "Pec deck inversé", "Épaules", "Machine"),
     CatalogExercise("upright-row", "Tirage menton", "Épaules", "Barre"),
     CatalogExercise("landmine-press", "Développé landmine", "Épaules", "Barre"),
@@ -123,23 +134,27 @@ internal val catalog: List<CatalogExercise> = listOf(
     // Biceps
     CatalogExercise("ez-bar-curl", "Curl barre", "Biceps", "Barre"),
     CatalogExercise("bicep-curl", "Curl haltères", "Biceps", "Haltères"),
-    CatalogExercise("hammer-curl", "Curl marteau", "Biceps", "Haltères"),
+    CatalogExercise("hammer-curl", "Curl marteau haltères", "Biceps", "Haltères"),
     CatalogExercise("incline-dumbbell-curl", "Curl incliné", "Biceps", "Haltères"),
-    CatalogExercise("preacher-curl", "Curl pupitre", "Biceps", "Machine"),
+    CatalogExercise("machine-preacher-curl", "Curl pupitre machine", "Biceps", "Machine"),
+    CatalogExercise("hammer-preacher-curl", "Curl marteau pupitre machine", "Biceps", "Machine"),
     CatalogExercise("cable-curl", "Curl poulie", "Biceps", "Poulie"),
     CatalogExercise("concentration-curl", "Curl concentré", "Biceps", "Haltères"),
-    CatalogExercise("spider-curl", "Spider curl", "Biceps", "Haltères"),
+    CatalogExercise("spider-curl", "Spider curl", "Biceps", "Barre"),
+    CatalogExercise("dumbbell-spider-curl", "Spider curl haltères", "Biceps", "Haltères"),
+    CatalogExercise("barbell-preacher-curl", "Curl pupitre barre", "Biceps", "Barre"),
     CatalogExercise("rope-hammer-curl", "Curl marteau corde", "Biceps", "Poulie"),
     CatalogExercise("drag-curl", "Drag curl", "Biceps", "Barre"),
     // Triceps
     CatalogExercise("tricep-pushdown", "Extension triceps poulie", "Triceps", "Poulie"),
     CatalogExercise("overhead-tricep-extension", "Extension triceps au-dessus de la tête", "Triceps", "Poulie"),
-    CatalogExercise("skull-crusher", "Barre au front", "Triceps", "Barre"),
+    CatalogExercise("high-cable-overhead-extension", "Extension triceps au-dessus de la tête poulie haute", "Triceps", "Poulie"),
+    CatalogExercise("skull-crusher", "Skull crusher barre", "Triceps", "Barre"),
     CatalogExercise("close-grip-bench-press", "Développé couché prise serrée", "Triceps", "Barre"),
     CatalogExercise("dip", "Dips triceps", "Triceps", "Poids du corps"),
-    CatalogExercise("assisted-dip", "Dips assistés", "Triceps", "Machine"),
+    CatalogExercise("seated-dip-machine", "Dips assis machine", "Triceps", "Machine"),
     CatalogExercise("rope-tricep-pushdown", "Extension triceps corde", "Triceps", "Poulie"),
-    CatalogExercise("dumbbell-skull-crusher", "Barre au front haltères", "Triceps", "Haltères"),
+    CatalogExercise("dumbbell-skull-crusher", "Skull crusher haltères", "Triceps", "Haltères"),
     CatalogExercise("single-dumbbell-skullcrusher", "Extension couchée à un haltère", "Triceps", "Haltères"),
     CatalogExercise("dumbbell-overhead-tricep-extension", "Extension nuque haltère", "Triceps", "Haltères"),
     CatalogExercise("single-arm-dumbbell-tricep-extension", "Extension nuque à un bras", "Triceps", "Haltères"),
@@ -150,6 +165,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     // Avant-bras
     CatalogExercise("reverse-curl", "Curl inversé", "Avant-bras", "Barre"),
     CatalogExercise("wrist-curl", "Curl poignets", "Avant-bras", "Barre"),
+    CatalogExercise("seated-wrist-curl", "Curl poignet haltère assis", "Avant-bras", "Haltères"),
     CatalogExercise("wrist-extension", "Extension poignets", "Avant-bras", "Haltères"),
     CatalogExercise("farmer-carry", "Marche du fermier", "Avant-bras", "Haltères", SEC),
     CatalogExercise("dead-hang", "Suspension passive", "Avant-bras", "Poids du corps", SEC),
@@ -160,7 +176,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("leg-press", "Presse à cuisses", "Quadriceps", "Machine"),
     CatalogExercise("leg-extension", "Leg extension", "Quadriceps", "Machine"),
     CatalogExercise("forward-lunge", "Fentes", "Quadriceps", "Haltères"),
-    CatalogExercise("bulgarian-split-squat", "Squat bulgare", "Quadriceps", "Haltères"),
+    CatalogExercise("bulgarian-split-squat", "Fentes bulgares", "Quadriceps", "Haltères"),
     CatalogExercise("walking-lunge", "Fentes marchées", "Quadriceps", "Haltères"),
     CatalogExercise("step-up", "Montées sur banc", "Quadriceps", "Haltères"),
     CatalogExercise("goblet-squat", "Goblet squat", "Quadriceps", "Haltères"),
@@ -169,7 +185,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("trap-bar-deadlift", "Soulevé de terre trap bar", "Quadriceps", "Barre"),
     CatalogExercise("reverse-lunge", "Fentes arrière", "Quadriceps", "Haltères"),
     CatalogExercise("split-squat", "Split squat", "Quadriceps", "Haltères"),
-    CatalogExercise("smith-machine-bulgarian-split-squat", "Squat bulgare Smith machine", "Quadriceps", "Machine"),
+    CatalogExercise("smith-machine-bulgarian-split-squat", "Fentes bulgares Smith machine", "Quadriceps", "Machine"),
     CatalogExercise("smith-machine-reverse-lunge", "Fentes arrière Smith machine", "Quadriceps", "Machine"),
     CatalogExercise("smith-machine-split-squat", "Split squat Smith machine", "Quadriceps", "Machine"),
     CatalogExercise("heel-elevated-goblet-squat", "Goblet squat talons surélevés", "Quadriceps", "Haltères"),
@@ -178,6 +194,7 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("landmine-squat", "Squat landmine", "Quadriceps", "Barre"),
     CatalogExercise("wall-sit", "Chaise contre le mur", "Quadriceps", "Poids du corps", SEC),
     CatalogExercise("jump-squat", "Squat sauté", "Quadriceps", "Poids du corps"),
+    CatalogExercise("dumbbell-jump-squat", "Squat sauté haltères", "Quadriceps", "Haltères"),
     CatalogExercise("bodyweight-squat", "Squat au poids du corps", "Quadriceps", "Poids du corps"),
     CatalogExercise("pistol-squat", "Pistol squat", "Quadriceps", "Poids du corps"),
     CatalogExercise("assisted-pistol-squat", "Pistol squat assisté", "Quadriceps", "Poids du corps"),
@@ -193,7 +210,6 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("romanian-deadlift", "Soulevé de terre roumain", "Ischios", "Barre"),
     CatalogExercise("lying-leg-curl", "Leg curl allongé", "Ischios", "Machine"),
     CatalogExercise("seated-leg-curl", "Leg curl assis", "Ischios", "Machine"),
-    CatalogExercise("leg-curl", "Leg curl", "Ischios", "Machine"),
     CatalogExercise("good-morning", "Good morning", "Ischios", "Barre"),
     CatalogExercise("nordic-hamstring-curl", "Nordic curl", "Ischios", "Poids du corps"),
     CatalogExercise("single-leg-romanian-deadlift", "Soulevé de terre roumain à une jambe", "Ischios", "Haltères"),
@@ -201,11 +217,12 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("dumbbell-romanian-deadlift", "Soulevé de terre roumain haltères", "Ischios", "Haltères"),
     CatalogExercise("kettlebell-romanian-deadlift", "Soulevé de terre roumain kettlebell", "Ischios", "Kettlebell"),
     CatalogExercise("landmine-romanian-deadlift", "Soulevé de terre roumain landmine", "Ischios", "Barre"),
-    CatalogExercise("lying-hamstring-walkout", "Marche ischios allongé", "Ischios", "Poids du corps"),
-    CatalogExercise("towel-hamstring-curl", "Leg curl serviette", "Ischios", "Autre"),
-    CatalogExercise("stability-ball-hamstring-curl", "Leg curl swiss ball", "Ischios", "Autre"),
+    CatalogExercise("suspended-hamstring-bridge", "Pont ischios en suspension", "Ischios", "Autre"),
+    CatalogExercise("towel-hamstring-stretch", "Étirement ischios à la serviette", "Étirements", "Autre", SEC),
+    CatalogExercise("stability-ball-plank", "Planche pieds sur swiss ball", "Abdos", "Autre", SEC),
     // Fessiers
     CatalogExercise("hip-thrust", "Hip thrust", "Fessiers", "Barre"),
+    CatalogExercise("machine-hip-thrust", "Hip thrust machine", "Fessiers", "Machine"),
     CatalogExercise("hip-abduction-machine", "Abduction machine", "Fessiers", "Machine"),
     CatalogExercise("cable-kickback", "Kickback poulie", "Fessiers", "Poulie"),
     CatalogExercise("glute-bridge", "Pont fessier", "Fessiers", "Poids du corps"),
@@ -216,11 +233,11 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("dumbbell-hip-thrust", "Hip thrust haltère", "Fessiers", "Haltères"),
     CatalogExercise("smith-machine-hip-thrust", "Hip thrust Smith machine", "Fessiers", "Machine"),
     CatalogExercise("cable-pull-through", "Pull-through poulie", "Fessiers", "Poulie"),
-    CatalogExercise("machine-glute-kickback", "Kickback machine", "Fessiers", "Machine"),
+    CatalogExercise("bent-over-cable-kickback", "Kickback poulie buste penché", "Fessiers", "Poulie"),
     CatalogExercise("cable-standing-hip-abduction", "Abduction debout poulie", "Fessiers", "Poulie"),
     CatalogExercise("dumbbell-sumo-squat", "Squat sumo haltère", "Fessiers", "Haltères"),
     CatalogExercise("dumbbell-sumo-deadlift", "Soulevé de terre sumo haltère", "Fessiers", "Haltères"),
-    CatalogExercise("deficit-reverse-lunge", "Fentes arrière en déficit", "Fessiers", "Haltères"),
+    CatalogExercise("rear-foot-elevated-split-squat", "Split squat pied arrière surélevé", "Fessiers", "Haltères"),
     CatalogExercise("dumbbell-curtsy-lunge", "Fentes croisées haltères", "Fessiers", "Haltères"),
     CatalogExercise("kettlebell-swing", "Swing kettlebell", "Fessiers", "Kettlebell"),
     CatalogExercise("glute-focused-back-extension", "Extension lombaire axée fessiers", "Fessiers", "Poids du corps"),
@@ -230,10 +247,8 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("frog-pump", "Frog pump", "Fessiers", "Poids du corps"),
     CatalogExercise("donkey-kick", "Donkey kick", "Fessiers", "Poids du corps"),
     CatalogExercise("fire-hydrant", "Fire hydrant", "Fessiers", "Poids du corps"),
-    CatalogExercise("clamshell", "Clamshell", "Fessiers", "Poids du corps"),
     CatalogExercise("hip-airplane", "Avion de hanche", "Fessiers", "Poids du corps"),
     CatalogExercise("side-lying-hip-abduction", "Abduction allongée", "Fessiers", "Poids du corps"),
-    CatalogExercise("side-lying-leg-raise", "Relevé de jambe latéral allongé", "Fessiers", "Poids du corps"),
     CatalogExercise("banded-glute-bridge", "Pont fessier élastique", "Fessiers", "Élastique"),
     CatalogExercise("banded-hip-thrust", "Hip thrust élastique", "Fessiers", "Élastique"),
     CatalogExercise("banded-frog-pump", "Frog pump élastique", "Fessiers", "Élastique"),
@@ -296,21 +311,21 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("crab-walk", "Marche du crabe", "Abdos", "Poids du corps", SEC),
     CatalogExercise("inchworm", "Inchworm", "Abdos", "Poids du corps"),
     CatalogExercise("l-sit-hold", "L-sit", "Abdos", "Poids du corps", SEC),
-    CatalogExercise("seated-knee-tuck", "Genoux poitrine assis", "Abdos", "Poids du corps"),
     CatalogExercise("side-plank-hip-dip", "Planche latérale avec bascule", "Abdos", "Poids du corps"),
     CatalogExercise("dragon-flag", "Dragon flag", "Abdos", "Poids du corps"),
     // Cardio
-    CatalogExercise("running", "Course à pied", "Cardio", "Autre", MIN),
-    CatalogExercise("walking", "Marche", "Cardio", "Autre", MIN),
-    CatalogExercise("cycling", "Vélo", "Cardio", "Autre", MIN),
+    CatalogExercise("warm-up", WARM_UP, CARDIO, "Autre", TIMER),
+    CatalogExercise("running", "Course sur tapis", "Cardio", "Machine", MIN),
+    CatalogExercise("walking", "Marche sur tapis", "Cardio", "Machine", MIN),
+    CatalogExercise("cycling", "Vélo d'appartement", "Cardio", "Machine", MIN),
     CatalogExercise("rowing", "Rameur", "Cardio", "Machine", MIN),
     CatalogExercise("stair-climber", "Simulateur d'escalier", "Cardio", "Machine", MIN),
     CatalogExercise("elliptical", "Vélo elliptique", "Cardio", "Machine", MIN),
-    CatalogExercise("swimming", "Natation", "Cardio", "Autre", MIN),
+    CatalogExercise("swim-bench", "Banc de nage", "Cardio", "Machine", MIN),
     CatalogExercise("jump-rope", "Corde à sauter", "Cardio", "Autre", SEC),
     CatalogExercise("assault-bike", "Assault bike", "Cardio", "Machine", MIN),
     CatalogExercise("skierg", "SkiErg", "Cardio", "Machine", MIN),
-    CatalogExercise("hiking", "Randonnée", "Cardio", "Autre", MIN),
+    CatalogExercise("stepper", "Stepper", "Cardio", "Machine", MIN),
     CatalogExercise("treadmill-incline-walk", "Marche inclinée sur tapis", "Cardio", "Machine", MIN),
     CatalogExercise("battle-ropes", "Battle ropes", "Cardio", "Autre", SEC),
     CatalogExercise("burpee", "Burpee", "Cardio", "Poids du corps"),
@@ -322,13 +337,13 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("lateral-shuffle", "Pas chassés", "Cardio", "Poids du corps", SEC),
     CatalogExercise("fast-feet", "Pas rapides", "Cardio", "Poids du corps", SEC),
     CatalogExercise("sprawl", "Sprawl", "Cardio", "Poids du corps"),
-    CatalogExercise("seal-jack", "Seal jack", "Cardio", "Poids du corps", SEC),
+    CatalogExercise("straddle-l-sit", "L-sit jambes écartées", "Abdos", "Poids du corps", SEC),
     // Étirements
     CatalogExercise("cat-cow-stretch", "Chat-vache", "Étirements", "Poids du corps", SEC),
     CatalogExercise("arm-circles", "Cercles de bras", "Étirements", "Poids du corps", SEC),
     CatalogExercise("worlds-greatest-stretch", "Grand étirement complet", "Étirements", "Poids du corps", SEC),
     CatalogExercise("leg-swings-stretch", "Balancements de jambe", "Étirements", "Poids du corps", SEC),
-    CatalogExercise("torso-twist-stretch", "Rotation du buste", "Étirements", "Poids du corps", SEC),
+    CatalogExercise("plate-russian-twist", "Russian twist au disque", "Abdos", "Autre"),
     CatalogExercise("doorway-chest-stretch", "Étirement pectoraux", "Étirements", "Poids du corps", SEC),
     CatalogExercise("childs-pose", "Posture de l'enfant", "Étirements", "Poids du corps", SEC),
     CatalogExercise("kneeling-hip-flexor-stretch", "Étirement fléchisseurs de hanche", "Étirements", "Poids du corps", SEC),
@@ -340,6 +355,57 @@ internal val catalog: List<CatalogExercise> = listOf(
     CatalogExercise("butterfly-stretch", "Étirement papillon", "Étirements", "Poids du corps", SEC),
 )
 
+/** Anciens noms du catalogue, corrigés pour dire ce que montre le dessin ; plusieurs vers le même = doublons réunis. */
+internal val renamed = mapOf(
+    "Tirage horizontal à un bras" to "Tirage unilatéral à la poulie",
+    "Élévations en T au sol" to "Élévations en T sur banc",
+    "Écarté arrière haltères" to "Oiseau haltères",
+    "Curl pupitre" to "Curl pupitre machine",
+    "Développé incliné" to "Développé couché incliné",
+    "Développé incliné haltères" to "Développé couché incliné haltères",
+    "Développé décliné" to "Développé couché décliné",
+    "Développé décliné haltères" to "Développé couché décliné haltères",
+    "Écarté poulie" to "Écarté poulie haute vis-à-vis",
+    "Rowing haltère" to "Rowing haltère unilatéral",
+    "Développé épaules haltères" to "Développé épaules haltères assis",
+    "Élévations latérales" to "Élévations latérales haltères",
+    "Curl marteau" to "Curl marteau haltères",
+    "Barre au front" to "Skull crusher barre",
+    "Barre au front haltères" to "Skull crusher haltères",
+    "Squat bulgare" to "Fentes bulgares",
+    "Squat bulgare Smith machine" to "Fentes bulgares Smith machine",
+    "Dips assistés" to "Dips assis machine",
+    "Leg curl" to "Leg curl allongé",
+    "Marche ischios allongé" to "Pont ischios en suspension",
+    "Leg curl serviette" to "Étirement ischios à la serviette",
+    "Leg curl swiss ball" to "Planche pieds sur swiss ball",
+    "Kickback machine" to "Kickback poulie buste penché",
+    "Fentes arrière en déficit" to "Split squat pied arrière surélevé",
+    "Clamshell" to "Clamshell élastique",
+    "Relevé de jambe latéral allongé" to "Abduction allongée",
+    "Genoux poitrine assis" to "Relevé de genoux à la chaise romaine",
+    "Course à pied" to "Course sur tapis",
+    "Marche" to "Marche sur tapis",
+    "Vélo" to "Vélo d'appartement",
+    "Natation" to "Banc de nage",
+    "Randonnée" to "Stepper",
+    "Seal jack" to "L-sit jambes écartées",
+    "Rotation du buste" to "Russian twist au disque",
+)
+
 internal val catalogByName = catalog.associateBy { it.name }
+
+/** Ce que veut dire la colonne « poids » d'une série. */
+enum class Load(val header: String) { KG("Kg"), INCLINE("Pente %"), LEVEL("Niveau"), NONE("") }
+
+private val treadmills = setOf("running", "walking", "treadmill-incline-walk")
+private val resistances = setOf("cycling", "rowing", "stair-climber", "elliptical", "stepper", "skierg")
+
+val Exercise.load get() = when {
+    muscle != CARDIO && muscle != STRETCH -> Load.KG
+    catalogByName[name]?.slug in treadmills -> Load.INCLINE
+    catalogByName[name]?.slug in resistances -> Load.LEVEL
+    else -> Load.NONE
+}
 
 val Exercise.effort get() = catalogByName[name]?.effort ?: Effort.REPS

@@ -3,6 +3,7 @@ package com.example.salleuxtracker.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,17 +33,27 @@ import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.Effort
 import com.example.salleuxtracker.data.Exercise
 import com.example.salleuxtracker.data.ExerciseDraft
+import com.example.salleuxtracker.data.Load
+import com.example.salleuxtracker.data.MACHINE
+import com.example.salleuxtracker.data.MachineSetting
 import com.example.salleuxtracker.data.SetDraft
 import com.example.salleuxtracker.data.SetType
+import com.example.salleuxtracker.data.blocks
 import com.example.salleuxtracker.data.effort
 import com.example.salleuxtracker.data.formatWeight
+import com.example.salleuxtracker.data.link
+import com.example.salleuxtracker.data.load
+import com.example.salleuxtracker.data.newDraft
+import com.example.salleuxtracker.data.replacedBy
+import com.example.salleuxtracker.data.moveBlock
 import com.example.salleuxtracker.data.parseWeight
 import com.example.salleuxtracker.data.toDraft
+import com.example.salleuxtracker.data.unlink
 
 private val draftsSaver = listSaver<List<ExerciseDraft>, String>(
     save = { list ->
         list.flatMap { e ->
-            listOf("${e.exerciseId}", "${e.restSeconds}", e.note, "${e.sets.size}") +
+            listOf("${e.exerciseId}", "${e.restSeconds}", "${e.superset}", e.note, "${e.sets.size}") +
                 e.sets.flatMap { listOf(it.type.name, it.weight?.toString().orEmpty(), it.reps?.toString().orEmpty()) }
         }
     },
@@ -52,9 +63,10 @@ private val draftsSaver = listSaver<List<ExerciseDraft>, String>(
             while (it.hasNext()) {
                 val id = it.next().toLong()
                 val rest = it.next().toInt()
+                val superset = it.next().toInt()
                 val note = it.next()
                 val sets = List(it.next().toInt()) { _ -> SetDraft(SetType.valueOf(it.next()), it.next().toDoubleOrNull(), it.next().toIntOrNull()) }
-                add(ExerciseDraft(id, rest, note, sets))
+                add(ExerciseDraft(id, rest, note, sets, superset))
             }
         }
     },
@@ -62,7 +74,6 @@ private val draftsSaver = listSaver<List<ExerciseDraft>, String>(
 
 private fun <T> List<T>.with(index: Int, value: T) = toMutableList().also { it[index] = value }
 private fun <T> List<T>.without(index: Int) = filterIndexed { i, _ -> i != index }
-private fun <T> List<T>.move(from: Int, to: Int) = toMutableList().also { it.add(to, it.removeAt(from)) }
 
 @Composable
 fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
@@ -71,7 +82,9 @@ fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
     var items by rememberSaveable(stateSaver = draftsSaver) { mutableStateOf(emptyList()) }
     var loaded by rememberSaveable { mutableStateOf(id == 0L) }
     var changed by rememberSaveable { mutableStateOf(false) }
-    var picking by rememberSaveable { mutableStateOf(false) }
+    // -1 = ajouter, sinon la place de l'exercice à remplacer ; null = fermé.
+    var picking by rememberSaveable { mutableStateOf<Int?>(null) }
+    var linking by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(id) {
@@ -87,12 +100,24 @@ fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
         changed = true
     }
 
-    if (picking) {
-        ExercisePicker(vm, items.map { it.exerciseId }.toSet(), onDismiss = { picking = false }) { ids ->
-            edit(items + ids.map { ExerciseDraft(it) })
-            picking = false
+    picking?.let { index ->
+        fun exercise(id: Long) = exercises.first { it.id == id }
+        val old = items.getOrNull(index)
+        ExercisePicker(vm, items.map { it.exerciseId }.toSet(), old?.let { exercise(it.exerciseId) }, single = old != null, onDismiss = { picking = null }) { ids ->
+            edit(
+                if (old == null) items + ids.map { exercise(it).newDraft() }
+                else items.with(index, old.replacedBy(exercise(ids.first()), exercise(old.exerciseId))),
+            )
+            picking = null
         }
         return
+    }
+
+    val blocks = items.withIndex().toList().blocks { it.value.superset }
+    linking?.let { index ->
+        val free = blocks.filter { it.size == 1 }.map { it.single() }.filter { it.index != index }
+            .mapNotNull { (i, d) -> exercises.find { it.id == d.exerciseId }?.takeIf { it.effort != Effort.TIMER }?.let { i to it } }
+        PartnerDialog(free, { linking = null }) { edit(items.link(index, it)) }
     }
 
     fun leave() = if (changed) confirmLeave = true else onClose()
@@ -117,20 +142,36 @@ fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
                     label = { Text("Nom de la routine") }, placeholder = { Text("Push, Pull, Jambes…") },
                 )
             }
-            itemsIndexed(items) { i, item ->
-                DraftCard(
-                    item, exercises.find { it.id == item.exerciseId },
-                    menu = buildList {
-                        if (i > 0) add("Monter" to { edit(items.move(i, i - 1)) })
-                        if (i < items.lastIndex) add("Descendre" to { edit(items.move(i, i + 1)) })
-                        add("Retirer" to { edit(items.without(i)) })
-                    },
+            itemsIndexed(blocks) { b, block ->
+                val first = block.first().index
+                val moves = buildList {
+                    if (b > 0) add("Monter" to { edit(items.moveBlock(first, -1)) })
+                    if (b < blocks.lastIndex) add("Descendre" to { edit(items.moveBlock(first, 1)) })
+                }
+                @Composable
+                fun Card(i: Int, item: ExerciseDraft, actions: List<Pair<String, () -> Unit>>) = DraftCard(
+                    item, exercises.find { it.id == item.exerciseId }, actions + ("Remplacer l'exercice" to { picking = i }) + ("Retirer" to { edit(items.without(i)) }), inSuperset = block.size > 1, onSettings = { vm.setMachineSettings(item.exerciseId, it) },
                     // Relit la liste courante : deux champs peuvent changer entre deux recompositions.
                     onChange = { change -> edit(items.with(i, change(items[i]))) },
                 )
+                if (block.size == 1) {
+                    val item = block.single().value
+                    val timer = exercises.find { it.id == item.exerciseId }?.effort == Effort.TIMER
+                    Card(first, item, if (timer) moves else moves + ("Mettre en superset" to { linking = first }))
+                } else SupersetCard(
+                    moves + listOf("Ajouter un exercice" to { linking = first }, "Défaire le superset" to { edit(items.unlink(first)) }),
+                    footer = {
+                        Box(Modifier.padding(horizontal = 10.dp)) {
+                            RestMenu(block.first().value.restSeconds, "Repos en fin de superset") { rest ->
+                                val range = block.first().index..block.last().index
+                                edit(items.mapIndexed { i, e -> if (i in range) e.copy(restSeconds = rest) else e })
+                            }
+                        }
+                    },
+                ) { block.forEach { (i, item) -> Card(i, item, emptyList()) } }
             }
             item {
-                OutlineButton("Ajouter des exercices", Modifier.fillMaxWidth(), R.drawable.ic_add) { picking = true }
+                OutlineButton("Ajouter des exercices", Modifier.fillMaxWidth(), R.drawable.ic_add) { picking = -1 }
             }
         }
     }
@@ -143,11 +184,13 @@ fun RoutineEditorScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
 
 @Composable
 private fun DraftCard(
-    item: ExerciseDraft, exercise: Exercise?, menu: List<Pair<String, () -> Unit>>, onChange: ((ExerciseDraft) -> ExerciseDraft) -> Unit,
+    item: ExerciseDraft, exercise: Exercise?, menu: List<Pair<String, () -> Unit>>, inSuperset: Boolean, onSettings: (List<MachineSetting>) -> Unit,
+    onChange: ((ExerciseDraft) -> ExerciseDraft) -> Unit,
 ) = Column(
     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp),
 ) {
     val name = exercise?.name.orEmpty()
+    val timer = exercise?.effort == Effort.TIMER
     fun changeSet(index: Int, change: (SetDraft) -> SetDraft) = onChange { it.copy(sets = it.sets.with(index, change(it.sets[index]))) }
     Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         exercise?.let { ExercisePreview(it) }
@@ -156,11 +199,15 @@ private fun DraftCard(
     }
     Column(Modifier.padding(horizontal = 16.dp)) {
         NoteField(item.exerciseId, item.note, "Ajouter une note…") { note -> onChange { it.copy(note = note) } }
-        RestMenu(item.restSeconds) { rest -> onChange { it.copy(restSeconds = rest) } }
+        if (timer) Text("Un simple chrono, à lancer pendant la séance.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (!inSuperset) RestMenu(item.restSeconds) { rest -> onChange { it.copy(restSeconds = rest) } }
+        if (exercise?.equipment == MACHINE) MachineSettings(exercise, onSettings)
     }
+    if (timer) return@Column
+    val load = exercise?.load ?: Load.KG
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         HeaderCell("Série", Modifier.width(48.dp))
-        HeaderCell("Kg", Modifier.weight(1f))
+        if (load != Load.NONE) HeaderCell(load.header, Modifier.weight(1f))
         HeaderCell((exercise?.effort ?: Effort.REPS).header, Modifier.weight(1f))
     }
     item.sets.forEachIndexed { i, set ->
@@ -169,7 +216,7 @@ private fun DraftCard(
                 // Un exercice garde toujours au moins une série.
                 if (item.sets.size > 1) onChange { it.copy(sets = it.sets.without(i)) }
             }
-            NumberField(set.weight?.let(::formatWeight).orEmpty(), "–", "$name, série ${i + 1}, poids", true, Modifier.weight(1f)) { text ->
+            if (load != Load.NONE) NumberField(set.weight?.let(::formatWeight).orEmpty(), "–", "$name, série ${i + 1}, ${load.header}", true, Modifier.weight(1f)) { text ->
                 changeSet(i) { it.copy(weight = parseWeight(text)) }
             }
             NumberField(set.reps?.toString().orEmpty(), "–", "$name, série ${i + 1}, répétitions", false, Modifier.weight(1f)) { text ->

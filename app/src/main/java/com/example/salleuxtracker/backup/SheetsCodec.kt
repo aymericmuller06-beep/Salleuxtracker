@@ -1,8 +1,6 @@
 package com.example.salleuxtracker.backup
 
 import com.example.salleuxtracker.data.Exercise
-import com.example.salleuxtracker.data.Gym
-import com.example.salleuxtracker.data.PulleyScale
 import com.example.salleuxtracker.data.Routine
 import com.example.salleuxtracker.data.RoutineExercise
 import com.example.salleuxtracker.data.RoutineExerciseFull
@@ -30,19 +28,14 @@ typealias Row = List<Any?>
 enum class SheetTab(val id: Int, val title: String, val header: List<String>, val added: Int = 0) {
     SETS(
         101, "Séries",
-        listOf("Date", "Séance", "Exercice", "Muscle", "Série", "Type", "Poids (kg)", "Reps", "Record", "Note", "Repos (s)", "Ordre", "ID séance", "ID exercice", "Coef. poulie"), 1,
+        listOf("Date", "Séance", "Exercice", "Muscle", "Série", "Type", "Poids (kg)", "Reps", "Record", "Note", "Repos (s)", "Ordre", "ID séance", "ID exercice", "Coef. poulie", "Superset"), 2,
     ),
-    WORKOUTS(102, "Séances", listOf("Début", "Fin", "Séance", "Durée (min)", "Volume (kg)", "Séries", "Note", "ID séance", "ID routine", "Salle", "ID salle"), 2),
+    WORKOUTS(102, "Séances", listOf("Début", "Fin", "Séance", "Durée (min)", "Volume (kg)", "Séries", "Note", "ID séance", "ID routine")),
     ROUTINES(
         103, "Routines",
-        listOf("Routine", "Exercice", "Série", "Type", "Poids (kg)", "Reps", "Repos (s)", "Note", "Ordre", "ID routine", "ID exercice"),
+        listOf("Routine", "Exercice", "Série", "Type", "Poids (kg)", "Reps", "Repos (s)", "Note", "Ordre", "ID routine", "ID exercice", "Superset", "Dossier"), 2,
     ),
-    EXERCISES(104, "Exercices", listOf("Exercice", "Muscle", "Matériel", "Perso", "ID exercice")),
-
-    /** Une ligne par salle, puis une par exercice réglé à part. */
-    GYMS(105, "Salles", listOf("Salle", "Exercice", "Coef. poulie", "ID salle", "ID exercice"), 5);
-
-    val optional get() = added == header.size
+    EXERCISES(104, "Exercices", listOf("Exercice", "Muscle", "Matériel", "Perso", "ID exercice", "Réglages"), 1),
 }
 
 class BackupFormatException(message: String) : Exception(message)
@@ -60,7 +53,7 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
                     listOf(
                         date(w.workout.startedAt), w.workout.name, e.exercise.name, e.exercise.muscle, i + 1, set.type.label,
                         set.weight, set.reps, yes(set.pr), e.item.note.ifEmpty { null }, e.item.restSeconds, order + 1,
-                        w.workout.id, e.exercise.id, e.item.loadFactor,
+                        w.workout.id, e.exercise.id, e.item.loadFactor, e.item.superset.takeIf { it != 0 },
                     )
                 }
             }
@@ -69,7 +62,6 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
             listOf(
                 date(w.workout.startedAt), date(w.workout.finishedAt!!), w.workout.name, w.durationMs / 60_000, w.volume,
                 w.doneSets.size, w.workout.note.ifEmpty { null }, w.workout.id, w.workout.routineId,
-                s.gyms.find { it.id == w.workout.gymId }?.name, w.workout.gymId,
             )
         },
         SheetTab.ROUTINES to s.routines.flatMap { r ->
@@ -78,16 +70,12 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
                     listOf(
                         r.routine.name, e.exercise.name, i + 1, set.type.label, set.weight, set.reps, e.item.restSeconds,
                         e.item.note.ifEmpty { null }, order + 1, r.routine.id, e.exercise.id,
+                        e.item.superset.takeIf { it != 0 }, r.routine.folder.ifEmpty { null },
                     )
                 }
             }
         },
-        SheetTab.EXERCISES to s.exercises.map { listOf(it.name, it.muscle, it.equipment, yes(it.custom), it.id) },
-        SheetTab.GYMS to s.gyms.flatMap { g ->
-            listOf(listOf(g.name, null, g.pulleyFactor, g.id, null)) + s.scales.filter { it.gymId == g.id }.map { p ->
-                listOf(g.name, s.exercises.find { it.id == p.exerciseId }?.name, p.factor, g.id, p.exerciseId)
-            }
-        },
+        SheetTab.EXERCISES to s.exercises.map { listOf(it.name, it.muscle, it.equipment, yes(it.custom), it.id, it.settings.ifEmpty { null }) },
     )
 
     private inner class Reader(val tab: SheetTab, val row: Row, val line: Int) {
@@ -104,6 +92,7 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
         fun long(column: String) = longOrNull(column) ?: fail(column)
         fun int(column: String) = long(column).toInt()
         fun factor() = (doubleOrNull("Coef. poulie") ?: 1.0).also { if (it <= 0) fail("Coef. poulie") }
+        fun superset() = longOrNull("Superset")?.toInt() ?: 0
         fun yes(column: String) = textOrNull(column) == "oui"
         fun type() = SetType.entries.find { it.label == text("Type") } ?: fail("Type")
         fun date(column: String) = try {
@@ -118,18 +107,18 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
         fun read(tab: SheetTab) = tabs[tab].orEmpty().mapIndexed { i, row -> Reader(tab, row, i + 2) }.filter { r -> r.row.any { it != null && it != "" } }
 
         val exercises = read(SheetTab.EXERCISES).map {
-            Exercise(it.long("ID exercice"), it.text("Exercice"), it.text("Muscle"), it.text("Matériel"), it.yes("Perso"))
+            Exercise(it.long("ID exercice"), it.text("Exercice"), it.text("Muscle"), it.text("Matériel"), it.yes("Perso"), it.textOrNull("Réglages").orEmpty())
         }
         val byId = exercises.associateBy { it.id }
 
         val routines = read(SheetTab.ROUTINES).groupBy { it.long("ID routine") }.map { (id, rows) ->
             RoutineFull(
-                Routine(id, rows.first().text("Routine")),
+                Routine(id, rows.first().text("Routine"), rows.first().textOrNull("Dossier").orEmpty()),
                 rows.groupBy { it.int("Ordre") }.toSortedMap().values.mapIndexed { position, group ->
                     val first = group.first()
                     val exercise = first.exercise(byId)
                     RoutineExerciseFull(
-                        RoutineExercise(0, id, exercise.id, position, first.int("Repos (s)"), first.textOrNull("Note").orEmpty()),
+                        RoutineExercise(0, id, exercise.id, position, first.int("Repos (s)"), first.textOrNull("Note").orEmpty(), first.superset()),
                         exercise,
                         group.sortedBy { it.int("Série") }.mapIndexed { i, r ->
                             RoutineSet(0, 0, i, r.type(), r.doubleOrNull("Poids (kg)"), r.longOrNull("Reps")?.toInt())
@@ -139,21 +128,16 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
             )
         }
 
-        val (scaleRows, gymRows) = read(SheetTab.GYMS).partition { it.longOrNull("ID exercice") != null }
-        val gyms = gymRows.map { Gym(it.long("ID salle"), it.text("Salle"), it.factor()) }
-        val gymIds = gyms.map { it.id }.toSet()
-        val scales = scaleRows.filter { it.long("ID salle") in gymIds }.map { PulleyScale(it.long("ID salle"), it.exercise(byId).id, it.factor()) }
-
         val sets = read(SheetTab.SETS).groupBy { it.long("ID séance") }
         val workouts = read(SheetTab.WORKOUTS).map { w ->
             val id = w.long("ID séance")
             WorkoutFull(
-                Workout(id, w.text("Séance"), w.date("Début"), w.date("Fin"), w.textOrNull("Note").orEmpty(), w.longOrNull("ID routine"), w.longOrNull("ID salle")?.takeIf { it in gymIds }),
+                Workout(id, w.text("Séance"), w.date("Début"), w.date("Fin"), w.textOrNull("Note").orEmpty(), w.longOrNull("ID routine")),
                 sets[id].orEmpty().groupBy { it.int("Ordre") }.toSortedMap().values.mapIndexed { position, group ->
                     val first = group.first()
                     val exercise = first.exercise(byId)
                     WorkoutExerciseFull(
-                        WorkoutExercise(0, id, exercise.id, position, first.int("Repos (s)"), first.textOrNull("Note").orEmpty(), first.factor()),
+                        WorkoutExercise(0, id, exercise.id, position, first.int("Repos (s)"), first.textOrNull("Note").orEmpty(), first.factor(), first.superset()),
                         exercise,
                         group.sortedBy { it.int("Série") }.mapIndexed { i, r ->
                             WorkoutSet(
@@ -164,6 +148,6 @@ class SheetsCodec(private val zone: ZoneId = ZoneId.systemDefault()) {
                 },
             )
         }
-        return Snapshot(exercises, routines, workouts, gyms, scales)
+        return Snapshot(exercises, routines, workouts)
     }
 }

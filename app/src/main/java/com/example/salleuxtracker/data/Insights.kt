@@ -121,13 +121,13 @@ val milestones = listOf(
 /** Les plus pratiqués en salle, dans l'ordre : sert tant que l'app ne connaît pas encore l'utilisateur. */
 private val popular = listOf(
     "Développé couché", "Tirage vertical", "Squat", "Presse à cuisses", "Développé couché haltères", "Tirage horizontal",
-    "Élévations latérales", "Leg extension", "Soulevé de terre roumain", "Curl haltères", "Extension triceps corde",
-    "Développé incliné haltères", "Leg curl assis", "Développé épaules haltères", "Tractions", "Hip thrust", "Écarté poulie",
-    "Curl marteau", "Soulevé de terre", "Extension triceps poulie", "Pec deck", "Développé machine", "Rowing haltère", "Rowing barre",
-    "Développé militaire", "Face pull", "Curl barre", "Mollets debout", "Développé incliné", "Dips", "Leg curl allongé", "Curl poulie",
-    "Développé épaules machine", "Élévations latérales poulie", "Rowing machine", "Squat bulgare", "Hack squat", "Crunch poulie",
-    "Fentes marchées", "Abduction machine", "Pec deck inversé", "Curl pupitre", "Mollets assis", "Barre au front", "Planche",
-    "Relevé de jambes", "Adduction machine", "Crunch", "Pompes", "Marche inclinée sur tapis", "Course à pied",
+    "Élévations latérales haltères", "Leg extension", "Soulevé de terre roumain", "Curl haltères", "Extension triceps corde",
+    "Développé couché incliné haltères", "Leg curl assis", "Développé épaules haltères assis", "Tractions", "Hip thrust", "Écarté poulie haute vis-à-vis",
+    "Curl marteau haltères", "Soulevé de terre", "Extension triceps poulie", "Pec deck", "Développé machine", "Rowing haltère unilatéral", "Rowing barre",
+    "Développé militaire", "Face pull", "Curl barre", "Mollets debout", "Développé couché incliné", "Dips", "Leg curl allongé", "Curl poulie",
+    "Développé épaules machine", "Élévations latérales poulie", "Rowing machine", "Fentes bulgares", "Hack squat", "Crunch poulie",
+    "Fentes marchées", "Abduction machine", "Pec deck inversé", "Curl pupitre machine", "Mollets assis", "Skull crusher barre", "Planche",
+    "Relevé de jambes", "Adduction machine", "Crunch", "Pompes", "Marche inclinée sur tapis", "Course sur tapis",
 ).withIndex().associate { (i, name) -> name to 1 - i / 60.0 }
 
 /**

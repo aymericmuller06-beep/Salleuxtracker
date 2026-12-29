@@ -22,6 +22,7 @@ private fun TextStyle.jakarta(weight: FontWeight? = null) =
 
 val Typography = Typography().run {
     copy(
+        displayMedium = displayMedium.jakarta(FontWeight.Bold),
         displaySmall = displaySmall.jakarta(FontWeight.Bold),
         headlineLarge = headlineLarge.jakarta(FontWeight.Bold),
         headlineMedium = headlineMedium.jakarta(FontWeight.Bold),

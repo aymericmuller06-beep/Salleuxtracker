@@ -49,6 +49,7 @@ import com.example.salleuxtracker.data.Exercise
 import com.example.salleuxtracker.data.catalogByName
 import com.example.salleuxtracker.ui.theme.Background
 import com.example.salleuxtracker.ui.theme.CardColor
+import com.example.salleuxtracker.ui.theme.OnPrimary
 import com.example.salleuxtracker.ui.theme.muscleColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,7 +92,8 @@ private fun rememberArt(name: String, size: Dp): ImageBitmap? {
     }.value
 }
 
-private fun tint(muscle: String) = lerp(muscleColor(muscle), Color.White, .72f)
+@Composable
+private fun tint(muscle: String) = lerp(muscleColor(muscle), OnPrimary, .72f)
 
 /** Vignette d'un exercice, sur la couleur de son muscle. */
 @Composable

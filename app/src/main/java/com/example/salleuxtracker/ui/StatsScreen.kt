@@ -9,9 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,13 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -66,36 +70,52 @@ import com.example.salleuxtracker.data.weekStreak
 import com.example.salleuxtracker.data.weeks
 import com.example.salleuxtracker.ui.theme.Accent
 import com.example.salleuxtracker.ui.theme.CardColor
-import com.example.salleuxtracker.ui.theme.Forest
 import com.example.salleuxtracker.ui.theme.Gold
+import com.example.salleuxtracker.ui.theme.OnPrimary
+import com.example.salleuxtracker.ui.theme.Primary
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** Page d'accueil : tout ce qui donne envie d'y retourner. */
 @Composable
-fun StatsScreen(vm: GymViewModel, onTrain: () -> Unit, onCalendar: () -> Unit, onExercise: (Long) -> Unit) {
+fun StatsScreen(vm: GymViewModel, onTrain: () -> Unit, onResume: () -> Unit, onCalendar: () -> Unit, onExercise: (Long) -> Unit) {
+    val name by vm.name.collectAsStateWithLifecycle()
+    val active by vm.active.collectAsStateWithLifecycle()
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    if (name == null) NameDialog("Comment tu t'appelles ?", "C'est moi", onDismiss = { vm.setName("") }, label = "Prénom", dismiss = "Plus tard", onConfirm = vm::setName)
     val history by vm.history.collectAsStateWithLifecycle()
     var period by rememberSaveable { mutableStateOf(Period.MONTH) }
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now()
-    Screen("Stats") { padding ->
+    Screen("", glow = false) { padding -> BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+        // Le premier écran est réservé à l'accueil ; les stats commencent juste dessous.
+        val firstScreen = maxOf(maxHeight - 8.dp, 440.dp)
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+            Modifier.fillMaxSize(), list,
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { WeekStrip(history, onCalendar) }
-            if (history.isEmpty()) {
-                item {
-                    HeroCard {
-                        Text("Tout commence ici", style = MaterialTheme.typography.headlineSmall)
-                        Text("Volume, records, muscles travaillés : ta première séance allume cette page.", Modifier.padding(top = 4.dp, bottom = 16.dp))
-                        PrimaryButton("Commencer une séance", Modifier.fillMaxWidth(), R.drawable.ic_play, onClick = onTrain)
+            item {
+                Column(Modifier.fillMaxWidth().height(firstScreen), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Welcome(name.orEmpty(), history, today, zone, active != null, Modifier.weight(1f), if (active == null) onTrain else onResume)
+                    WeekStrip(history, onCalendar)
+                    Row(
+                        Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable { scope.launch { list.animateScrollToItem(1) } }.padding(16.dp, 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Voir les stats", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AppIcon(R.drawable.ic_next, null, Modifier.size(18.dp).rotate(90f), MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            if (history.isEmpty()) {
+                item { AppCard { Text("Volume, records, muscles travaillés : ta première séance allume cette page.") } }
                 item { AppCard { BodyMap(emptyList()) } }
                 return@LazyColumn
             }
@@ -119,7 +139,37 @@ fun StatsScreen(vm: GymViewModel, onTrain: () -> Unit, onCalendar: () -> Unit, o
                 if (records.isNotEmpty()) RecordsCard(records, onExercise)
             }
         }
-    }
+    } }
+}
+
+private fun daysAgo(days: Long) = when (days) {
+    0L -> "aujourd'hui"
+    1L -> "hier"
+    else -> "il y a $days jours"
+}
+
+@Composable
+private fun Welcome(
+    name: String, history: List<WorkoutFull>, today: LocalDate, zone: ZoneId, running: Boolean, modifier: Modifier, onStart: () -> Unit,
+) = Column(modifier.fillMaxWidth()) {
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Spacer(Modifier.weight(1f))
+    Text(if (name.isEmpty()) "Bienvenue" else "Bienvenue,", style = MaterialTheme.typography.headlineSmall, color = soft)
+    if (name.isNotEmpty()) Text(name, style = MaterialTheme.typography.displayMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val last = history.firstOrNull()?.workout
+    Text(
+        when {
+            running -> "Ta séance est en cours."
+            last == null -> "Prêt pour ta première séance ?"
+            else -> {
+                val day = Instant.ofEpochMilli(last.startedAt).atZone(zone).toLocalDate()
+                "Dernière séance : ${last.name}, ${daysAgo(ChronoUnit.DAYS.between(day, today).coerceAtLeast(0))}."
+            }
+        },
+        Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = soft, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.weight(1f))
+    PrimaryButton(if (running) "Reprendre la séance" else "Lancer une séance", Modifier.fillMaxWidth(), R.drawable.ic_play, onClick = onStart)
 }
 
 private fun plural(count: Int, word: String) = "$count $word${if (count > 1) "s" else ""}"
@@ -141,11 +191,11 @@ private fun WeekStrip(history: List<WorkoutFull>, onCalendar: () -> Unit) = Colu
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(letter, style = MaterialTheme.typography.labelMedium, color = if (day == today) Accent else MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(
-                    Modifier.size(38.dp).clip(CircleShape).background(if (done) Forest else CardColor)
+                    Modifier.size(38.dp).clip(CircleShape).background(if (done) Primary else CardColor)
                         .then(if (day == today) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (done) AppIcon(R.drawable.ic_check, "Séance faite", Modifier.size(20.dp), Color.White)
+                    if (done) AppIcon(R.drawable.ic_check, "Séance faite", Modifier.size(20.dp), OnPrimary)
                     else Text("${day.dayOfMonth}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -214,7 +264,7 @@ private fun TrendCard(history: List<WorkoutFull>, period: Period, today: LocalDa
                 val on = values[i] > 0 && (picked == -1 || picked == i)
                 Box(
                     Modifier.fillMaxWidth(.8f).fillMaxHeight(height).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                        .background(if (on) Accent else Color.White.copy(alpha = .2f)),
+                        .background(if (on) Accent else OnPrimary.copy(alpha = .2f)),
                 )
             }
         }
@@ -281,18 +331,22 @@ private fun LiftsCard(lifts: List<Lift>, onExercise: (Long) -> Unit) = AppCard {
 }
 
 @Composable
-private fun Sparkline(values: List<Double>, modifier: Modifier) = Canvas(modifier) {
-    val low = values.min()
-    val range = values.max() - low
-    val pad = 5.dp.toPx()
-    fun at(i: Int) = Offset(
-        pad + i * (size.width - 2 * pad) / values.lastIndex,
-        if (range == 0.0) size.height / 2 else pad + ((size.height - 2 * pad) * (1 - (values[i] - low) / range)).toFloat(),
-    )
-    val path = Path().apply { values.indices.forEach { i -> at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
-    drawPath(path, Accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawCircle(CardColor, 6.dp.toPx(), at(values.lastIndex))
-    drawCircle(Accent, 4.dp.toPx(), at(values.lastIndex))
+private fun Sparkline(values: List<Double>, modifier: Modifier) {
+    val line = Accent
+    val card = CardColor
+    Canvas(modifier) {
+        val low = values.min()
+        val range = values.max() - low
+        val pad = 5.dp.toPx()
+        fun at(i: Int) = Offset(
+            pad + i * (size.width - 2 * pad) / values.lastIndex,
+            if (range == 0.0) size.height / 2 else pad + ((size.height - 2 * pad) * (1 - (values[i] - low) / range)).toFloat(),
+        )
+        val path = Path().apply { values.indices.forEach { i -> at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
+        drawPath(path, line, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(card, 6.dp.toPx(), at(values.lastIndex))
+        drawCircle(line, 4.dp.toPx(), at(values.lastIndex))
+    }
 }
 
 @Composable

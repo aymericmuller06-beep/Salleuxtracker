@@ -10,14 +10,15 @@ import java.time.ZoneId
 
 class SheetsCodecTest {
     private val codec = SheetsCodec(ZoneId.of("Europe/Paris"))
+    private val curl = com.example.salleuxtracker.curl.copy(settings = "Hauteur : 6\nSiège : 3")
     private val snapshot = Snapshot(
         listOf(bench, curl),
         listOf(
             RoutineFull(
-                Routine(3, "Push"),
+                Routine(3, "Push", "Ancien programme"),
                 listOf(
                     RoutineExerciseFull(
-                        RoutineExercise(0, 3, 1, 0, 120, "Tempo lent"), bench,
+                        RoutineExercise(0, 3, 1, 0, 120, "Tempo lent", superset = 1), bench,
                         listOf(RoutineSet(0, 0, 0, SetType.WARMUP, 20.0, 12), RoutineSet(0, 0, 1, SetType.NORMAL, null, null)),
                     ),
                 ),
@@ -27,11 +28,9 @@ class SheetsCodecTest {
             workout(
                 7, 1_798_460_000_000, bench to listOf(set(0, 62.5, 10, pr = true), set(1, 60.0, 8, SetType.FAILURE)), curl to listOf(set(0, null, 15)),
                 note = "123", routineId = 3,
-            ).let { w -> w.copy(workout = w.workout.copy(gymId = 2), exercises = w.exercises.map { it.copy(item = it.item.copy(loadFactor = .5)) }) },
+            ).let { w -> w.copy(exercises = w.exercises.map { it.copy(item = it.item.copy(loadFactor = .5, superset = 2)) }) },
             workout(8, 1_798_560_000_000),
         ),
-        listOf(Gym(2, "Basic-Fit Centre", .5), Gym(4, "Basic-Fit Gare")),
-        listOf(PulleyScale(2, 60, .75)),
     )
 
     /** Google renvoie des nombres décimaux et omet les cellules vides en fin de ligne. */
@@ -40,12 +39,13 @@ class SheetsCodecTest {
     @Test fun roundTripIsLossless() =
         assertEquals(snapshot, codec.decode(codec.encode(snapshot).mapValues { asGoogle(it.value) }))
 
-    /** Les fichiers écrits avant les salles n'ont ni leurs colonnes, ni leur onglet. */
+    /** Les dernières colonnes ont été ajoutées après coup. */
     @Test fun olderBackupStillReads() {
-        val old = codec.encode(snapshot).filterKeys { !it.optional }.mapValues { (tab, rows) -> asGoogle(rows.map { it.dropLast(tab.added) }) }
+        val old = codec.encode(snapshot).mapValues { (tab, rows) -> asGoogle(rows.map { it.dropLast(tab.added) }) }
         val result = codec.decode(old)
-        assertEquals(emptyList<Gym>(), result.gyms)
+        assertEquals("", result.exercises.last().settings)
         assertEquals(listOf(1.0, 1.0), result.workouts.first().exercises.map { it.item.loadFactor })
+        assertEquals("" to 0, result.routines.single().let { it.routine.folder to it.items.single().item.superset })
         assertEquals(snapshot.workouts.map { it.doneSets }, result.workouts.map { it.doneSets })
     }
 

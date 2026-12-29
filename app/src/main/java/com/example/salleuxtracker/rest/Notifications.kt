@@ -22,7 +22,6 @@ object Notifications {
     private const val REST_DONE_ID = 2
     private const val WORKOUT_CHANNEL = "workout"
     private const val REST_CHANNEL = "rest_done"
-    private const val GREEN = 0xFF2E9E66.toInt()
 
     fun allowed(context: Context) = manager(context).areNotificationsEnabled() && (
         Build.VERSION.SDK_INT < 33 ||
@@ -66,8 +65,8 @@ object Notifications {
     /** Volontairement minimale : pendant le repos, un titre, le décompte (animé par le système) et une barre qui se vide. */
     fun workout(context: Context, active: ActiveWorkout?, rest: Rest?): Notification {
         val builder = NotificationCompat.Builder(context, WORKOUT_CHANNEL)
-            .setSmallIcon(R.drawable.ic_fitness)
-            .setColor(GREEN)
+            .setSmallIcon(R.drawable.ic_logo_mark)
+            .setColor(context.getColor(R.color.notification))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -97,8 +96,8 @@ object Notifications {
         manager(context).notify(
             REST_DONE_ID,
             NotificationCompat.Builder(context, REST_CHANNEL)
-                .setSmallIcon(R.drawable.ic_fitness)
-                .setColor(GREEN)
+                .setSmallIcon(R.drawable.ic_logo_mark)
+                .setColor(context.getColor(R.color.notification))
                 .setContentTitle("Repos terminé, à toi !")
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

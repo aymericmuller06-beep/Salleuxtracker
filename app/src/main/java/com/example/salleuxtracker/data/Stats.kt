@@ -19,9 +19,6 @@ fun oneRepMax(weight: Double, reps: Int): Double = when {
 fun convertLoad(weight: Double, from: Double, to: Double): Double =
     if (from == to) weight else Math.round(weight * from / to * 4) / 4.0
 
-fun pulleyFactor(gym: Gym, exerciseId: Long, scales: List<PulleyScale>) =
-    scales.find { it.gymId == gym.id && it.exerciseId == exerciseId }?.factor ?: gym.pulleyFactor
-
 data class Suggestion(val weight: Double?, val reps: Int?)
 
 /**
@@ -61,6 +58,21 @@ fun findRecords(workout: WorkoutFull, records: List<Record>): Set<Long> {
         }
     }
     return result
+}
+
+/** Records de tout l'historique, donné du plus ancien au plus récent : ids des séries concernées, par séance. */
+fun allRecords(workouts: List<WorkoutFull>): Map<Long, Set<Long>> {
+    val best = mutableMapOf<Long, Record>()
+    return workouts.associate { w ->
+        val found = findRecords(w, best.values.toList())
+        w.exercises.filter { it.exercise.effort == Effort.REPS }.forEach { e ->
+            e.workSets.filter { e.load(it) > 0 && (it.reps ?: 0) > 0 }.forEach { s ->
+                val new = Record(e.exercise.id, e.load(s), oneRepMax(e.load(s), s.reps ?: 0))
+                best.merge(new.exerciseId, new) { a, b -> Record(a.exerciseId, maxOf(a.weight, b.weight), maxOf(a.oneRm, b.oneRm)) }
+            }
+        }
+        w.workout.id to found
+    }
 }
 
 data class ExerciseSession(val workoutId: Long, val startedAt: Long, val sets: List<LoggedSet>) {
@@ -103,10 +115,15 @@ fun parseWeight(text: String): Double? =
 fun formatWeight(value: Double): String =
     String.format(Locale.FRANCE, "%.2f", value).trimEnd('0').trimEnd(',')
 
-fun formatSet(weight: Double?, reps: Int?, effort: Effort = Effort.REPS): String {
+fun Exercise?.formatSet(weight: Double?, reps: Int?): String = if (this == null) formatSet(weight, reps) else formatSet(weight, reps, effort, load)
+
+fun formatSet(weight: Double?, reps: Int?, effort: Effort = Effort.REPS, load: Load = Load.KG): String {
     val count = reps ?: 0
     return when {
-        weight == null || weight == 0.0 -> "$count ${effort.unit}"
+        effort == Effort.TIMER -> formatClock(count.toLong())
+        load == Load.NONE || weight == null || weight == 0.0 -> "$count ${effort.unit}"
+        load == Load.INCLINE -> "$count ${effort.unit} · pente ${formatWeight(weight)} %"
+        load == Load.LEVEL -> "$count ${effort.unit} · niveau ${formatWeight(weight)}"
         effort == Effort.REPS -> "${formatWeight(weight)} kg × $count"
         else -> "${formatWeight(weight)} kg · $count ${effort.unit}"
     }

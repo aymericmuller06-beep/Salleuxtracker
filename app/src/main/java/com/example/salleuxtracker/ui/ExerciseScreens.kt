@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.Effort
 import com.example.salleuxtracker.data.Exercise
+import com.example.salleuxtracker.data.MACHINE
 import com.example.salleuxtracker.data.ExerciseSession
 import com.example.salleuxtracker.data.effort
 import com.example.salleuxtracker.data.equipments
@@ -138,18 +139,18 @@ private fun ExerciseList(
 private fun ListTitle(text: String) =
     Text(text, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
-/** [current] : exercices déjà présents. [replacing] non null : un appui choisit l'exercice et ferme aussitôt. */
+/** [current] : exercices déjà présents. [single] : un appui choisit l'exercice et ferme aussitôt. */
 @Composable
 fun ExercisePicker(
-    vm: GymViewModel, current: Set<Long>, replacing: Exercise? = null, onDismiss: () -> Unit, onPick: (List<Long>) -> Unit,
+    vm: GymViewModel, current: Set<Long>, replacing: Exercise? = null, single: Boolean = replacing != null,
+    title: String = if (single) "Remplacer par" else "Ajouter", onDismiss: () -> Unit, onPick: (List<Long>) -> Unit,
 ) {
-    val single = replacing != null
     var query by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf(listOf<Long>()) }
     var creating by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onDismiss)
     Screen(
-        if (single) "Remplacer par" else "Ajouter", Modifier.imePadding(), onBack = onDismiss, backIcon = R.drawable.ic_close,
+        title, Modifier.imePadding(), onBack = onDismiss, backIcon = R.drawable.ic_close,
         actions = {
             IconButton({ creating = true }) { AppIcon(R.drawable.ic_add, "Créer un exercice") }
             if (!single) {
@@ -212,6 +213,9 @@ fun ExerciseDetailScreen(vm: GymViewModel, id: Long, onBack: () -> Unit) {
                         Pill(exercise.muscle)
                         Pill(exercise.equipment)
                     }
+                    if (exercise.equipment == MACHINE) {
+                        Column(Modifier.padding(16.dp, 8.dp, 16.dp, 0.dp)) { MachineSettings(exercise) { vm.setMachineSettings(exercise.id, it) } }
+                    }
                 }
             }
             if (sessions == null) return@LazyColumn
@@ -227,7 +231,7 @@ fun ExerciseDetailScreen(vm: GymViewModel, id: Long, onBack: () -> Unit) {
                         Stat("Charge max", "${formatWeight(sessions.maxOf { it.bestWeight })} kg", Modifier.weight(1f))
                         Stat("1RM estimé", "${formatWeight(sessions.maxOf { it.best1rm })} kg", Modifier.weight(1f))
                     } else {
-                        Stat("Maximum", "${sessions.maxOf { it.bestReps }} ${effort.unit}", Modifier.weight(1f))
+                        Stat("Maximum", exercise.formatSet(null, sessions.maxOf { it.bestReps }), Modifier.weight(1f))
                     }
                     Stat("Séances", "${sessions.size}", Modifier.weight(1f))
                 }
@@ -235,14 +239,14 @@ fun ExerciseDetailScreen(vm: GymViewModel, id: Long, onBack: () -> Unit) {
             if (sessions.size >= 2) {
                 item {
                     if (weighted) ProgressChart("1RM estimé par séance", sessions, { it.best1rm }) { "${formatWeight(it)} kg" }
-                    else ProgressChart("Meilleure série par séance", sessions, { it.bestReps.toDouble() }) { "${it.toInt()} ${effort.unit}" }
+                    else ProgressChart("Meilleure série par séance", sessions, { it.bestReps.toDouble() }) { exercise.formatSet(null, it.toInt()) }
                 }
             }
             items(sessions.asReversed(), key = { it.workoutId }) { s ->
                 HorizontalDivider()
                 Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(formatDate(s.startedAt, "EEEE d MMMM yyyy"), style = MaterialTheme.typography.titleSmall)
-                    Text(s.sets.joinToString("  ·  ") { formatSet(it.weight, it.reps, effort) }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.sets.joinToString("  ·  ") { exercise.formatSet(it.weight, it.reps) }, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

@@ -1,11 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Toutes les couleurs de l'app, au même endroit : écrans, icône, écran de lancement et notifications.
+     Le code les lit par ui/theme/Color.kt ; ne pas écrire de couleur ailleurs. -->
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <!-- Fonds, du plus sombre au plus clair -->
     <color name="background">#FF0B0E11</color>
+    <color name="card">#FF161A21</color>
+    <color name="card_high">#FF1C2129</color>
+    <color name="field">#FF20262F</color>
+
+    <!-- Textes et traits -->
+    <color name="text">#FFF1F4F6</color>
+    <color name="text_muted">#FF9AA4B0</color>
+    <color name="outline">#FF4A5460</color>
+    <color name="outline_soft">#FF29303A</color>
+
+    <!-- Couleur principale : boutons (dégradé start, primary, end) et cartes mises en avant -->
+    <color name="primary">#FF1C7A4A</color>
+    <color name="primary_start">#FF17683E</color>
+    <color name="primary_end">#FF23814F</color>
+    <color name="primary_dark">#FF10291E</color>
+    <color name="primary_deep">#FF12472D</color>
+    <color name="primary_soft">#FF2B6B4B</color>
+    <color name="on_primary">#FFFFFFFF</color>
+    <color name="on_primary_deep">#FFD3F5E1</color>
+    <color name="glow">#FF2A9D8F</color>
+
+    <!-- Accent : textes, chiffres et graphiques sur fond sombre ; on_accent s'écrit dessus -->
+    <color name="accent">#FF52D08F</color>
+    <color name="on_accent">#FF06281A</color>
+    <color name="gold">#FFF2C14E</color>
+    <color name="error">#FFFF8A80</color>
+
+    <!-- Logo, icône et notifications -->
+    <color name="logo">#FFFFFFFF</color>
+    <color name="icon_start">#FF0E3B26</color>
+    <color name="icon_end">#FF2FA56B</color>
+    <color name="notification">#FF2E9E66</color>
+
+    <!-- Silhouette des muscles travaillés : body_low (peu) va jusqu'à accent (beaucoup) -->
+    <color name="body">#FF2B333E</color>
+    <color name="body_idle">#FF46515F</color>
+    <color name="body_low">#FF1D5A3A</color>
+
+    <!-- Vignettes d'exercices, une couleur par muscle -->
+    <color name="muscle_pectoraux">#FF2E9E62</color>
+    <color name="muscle_dos">#FF2F7FB8</color>
+    <color name="muscle_epaules">#FFC98A2B</color>
+    <color name="muscle_biceps">#FF7A63C7</color>
+    <color name="muscle_triceps">#FFB4568F</color>
+    <color name="muscle_quadriceps">#FF1F9A98</color>
+    <color name="muscle_ischios">#FF8A9A2F</color>
+    <color name="muscle_fessiers">#FFC4603F</color>
+    <color name="muscle_avant_bras">#FF9C6B4A</color>
+    <color name="muscle_adducteurs">#FFB5506A</color>
+    <color name="muscle_cardio">#FFC94F4F</color>
+    <color name="muscle_etirements">#FF5E8C7E</color>
+    <color name="muscle_mollets">#FF5A78C9</color>
+    <color name="muscle_abdos">#FFB79A2C</color>
+
+    <!-- Bouton Google : imposé par sa charte, à ne pas changer -->
+    <color name="google_background">#FFFFFFFF</color>
+    <color name="google_outline">#FF747775</color>
+    <color name="google_text">#FF1F1F1F</color>
 </resources>

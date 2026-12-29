@@ -5,32 +5,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
+import com.example.salleuxtracker.R
 
-private val Colors = darkColorScheme(
+@Composable
+@ReadOnlyComposable
+private fun colors() = darkColorScheme(
     primary = Accent,
-    onPrimary = Color(0xFF00301A),
-    primaryContainer = ForestDeep,
-    onPrimaryContainer = Color(0xFFD3F5E1),
+    onPrimary = OnAccent,
+    primaryContainer = PrimaryDeep,
+    onPrimaryContainer = colorResource(R.color.on_primary_deep),
     secondary = Accent,
-    secondaryContainer = ForestDeep,
-    onSecondaryContainer = Color(0xFFD3F5E1),
+    secondaryContainer = PrimaryDeep,
+    onSecondaryContainer = colorResource(R.color.on_primary_deep),
     tertiary = Accent,
     background = Background,
-    onBackground = Color(0xFFF1F4F6),
+    onBackground = colorResource(R.color.text),
     surface = Background,
-    onSurface = Color(0xFFF1F4F6),
-    onSurfaceVariant = Muted,
+    onSurface = colorResource(R.color.text),
+    onSurfaceVariant = colorResource(R.color.text_muted),
     surfaceVariant = FieldColor,
     surfaceContainerLowest = Background,
     surfaceContainerLow = CardColor,
     surfaceContainer = CardColor,
-    surfaceContainerHigh = Color(0xFF1C2129),
+    surfaceContainerHigh = colorResource(R.color.card_high),
     surfaceContainerHighest = FieldColor,
-    outline = Color(0xFF4A5460),
-    outlineVariant = Color(0xFF29303A),
-    error = Color(0xFFFF8A80),
+    outline = colorResource(R.color.outline),
+    outlineVariant = colorResource(R.color.outline_soft),
+    error = colorResource(R.color.error),
 )
 
 private val RoundShapes = Shapes(
@@ -43,4 +47,4 @@ private val RoundShapes = Shapes(
 /** Mode sombre uniquement. */
 @Composable
 fun SalleuxTrackerTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = Colors, shapes = RoundShapes, typography = Typography, content = content)
+    MaterialTheme(colorScheme = colors(), shapes = RoundShapes, typography = Typography, content = content)

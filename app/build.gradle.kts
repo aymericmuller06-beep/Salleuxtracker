@@ -62,6 +62,9 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.play.services.auth)
     testImplementation(libs.junit)
+    // Vraie base SQLite dans les tests du PC, sans émulateur.
+    testImplementation(libs.androidx.junit)
+    testImplementation(libs.robolectric)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

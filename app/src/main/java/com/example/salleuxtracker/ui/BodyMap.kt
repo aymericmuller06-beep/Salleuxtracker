@@ -21,14 +21,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.formatWeight
 import com.example.salleuxtracker.ui.theme.Accent
 import com.example.salleuxtracker.ui.theme.FieldColor
@@ -94,22 +95,22 @@ private fun view(side: String) = skin.flatMap { both(null, it) } + muscleShapes.
 private val front by lazy { view("F") }
 private val back by lazy { view("B") }
 
-private val Skin = Color(0xFF2B333E)
-private val Idle = Color(0xFF46515F)
-private val Low = Color(0xFF1D5A3A)
-
 @Composable
-private fun Body(shapes: List<Shape>, load: Map<String, Double>, max: Double, modifier: Modifier) = Canvas(modifier.aspectRatio(.4f)) {
-    withTransform({
+private fun Body(shapes: List<Shape>, load: Map<String, Double>, max: Double, modifier: Modifier) {
+    val skin = colorResource(R.color.body)
+    val idle = colorResource(R.color.body_idle)
+    val low = colorResource(R.color.body_low)
+    val high = Accent
+    Canvas(modifier.aspectRatio(.4f)) { withTransform({
         scale(size.height / 400, size.height / 400, Offset.Zero)
         translate(-20f, 0f)
     }) {
-        drawOval(Skin, Offset(85.5f, 9f), Size(29f, 38f))
+        drawOval(skin, Offset(85.5f, 9f), Size(29f, 38f))
         shapes.forEach { s ->
             val value = s.muscle?.let { load[it] } ?: 0.0
-            drawPath(s.path, if (s.muscle == null) Skin else if (value <= 0) Idle else lerp(Low, Accent, (value / max).toFloat()))
+            drawPath(s.path, if (s.muscle == null) skin else if (value <= 0) idle else lerp(low, high, (value / max).toFloat()))
         }
-    }
+    } }
 }
 
 /** Le corps de face et de dos : plus un muscle a travaillé, plus il est clair. */
@@ -130,7 +131,7 @@ fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier) {
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val small = MaterialTheme.typography.labelSmall
             Text("Peu", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Box(Modifier.width(90.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(Low, Accent))))
+            Box(Modifier.width(90.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(colorResource(R.color.body_low), Accent))))
             Text("Beaucoup", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

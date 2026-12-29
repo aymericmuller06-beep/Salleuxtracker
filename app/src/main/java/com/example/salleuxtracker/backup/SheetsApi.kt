@@ -106,6 +106,8 @@ class SheetsApi(private val http: Transport) {
                 ),
             )
         }
+        // L'onglet des salles, retirées de l'app.
+        existing.find { it == 105 to "Salles" }?.let { requests.put(JSONObject().put("deleteSheet", JSONObject().put("sheetId", it.first))) }
         // L'onglet vide créé d'office par Google.
         if (existing.size == 1 && existing.single().first == 0 && existing.single().second !in data.keys.map { it.title }) {
             requests.put(JSONObject().put("deleteSheet", JSONObject().put("sheetId", 0)))
@@ -130,8 +132,7 @@ class SheetsApi(private val http: Transport) {
     )
 
     suspend fun read(sheetId: String): Map<SheetTab, List<Row>> {
-        val existing = tabs(sheetId)
-        val wanted = SheetTab.entries.filter { tab -> !tab.optional || existing.any { it == tab.id to tab.title } }
+        val wanted = SheetTab.entries
         val ranges = wanted.joinToString("&") { "ranges=" + encode("'${it.title}'") }
         val result = call("GET", "$SHEETS/$sheetId/values:batchGet?$ranges&valueRenderOption=UNFORMATTED_VALUE").getJSONArray("valueRanges")
         return wanted.withIndex().associate { (i, tab) ->

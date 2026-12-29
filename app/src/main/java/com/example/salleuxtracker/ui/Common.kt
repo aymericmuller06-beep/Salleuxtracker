@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,10 +51,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,9 +64,10 @@ import androidx.compose.ui.unit.sp
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.ui.theme.Accent
 import com.example.salleuxtracker.ui.theme.CardColor
-import com.example.salleuxtracker.ui.theme.Forest
-import com.example.salleuxtracker.ui.theme.ForestDark
-import com.example.salleuxtracker.ui.theme.ForestDeep
+import com.example.salleuxtracker.ui.theme.OnPrimary
+import com.example.salleuxtracker.ui.theme.Primary
+import com.example.salleuxtracker.ui.theme.PrimaryDark
+import com.example.salleuxtracker.ui.theme.PrimaryDeep
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -71,13 +75,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Halo vert en haut de l'écran, derrière un Scaffold transparent. */
-fun Modifier.glow() = drawBehind {
-    drawRect(
-        Brush.radialGradient(
-            listOf(Color(0x662A9D8F).copy(alpha = .28f), Color(0x001C7A4A)),
-            center = Offset(size.width * .85f, 0f), radius = size.width * .9f,
-        ),
-    )
+@Composable
+fun Modifier.glow(): Modifier {
+    val color = colorResource(R.color.glow)
+    return drawBehind {
+        drawRect(
+            Brush.radialGradient(
+                listOf(color.copy(alpha = .28f), color.copy(alpha = 0f)),
+                center = Offset(size.width * .85f, 0f), radius = size.width * .9f,
+            ),
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,14 +97,15 @@ fun Screen(
     @DrawableRes backIcon: Int = R.drawable.ic_back,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    glow: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
-) = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).glow()) {
+) = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(if (glow) Modifier.glow() else Modifier)) {
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
-            TopAppBar(
+            if (title.isNotEmpty() || onBack != null) TopAppBar(
                 title = {
                     Text(
                         title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -130,21 +139,21 @@ fun AppCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, conten
 @Composable
 fun HeroCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
     modifier.fillMaxWidth().clip(cardShape)
-        .background(Brush.linearGradient(listOf(ForestDark, ForestDeep, Color(0xFF2B6B4B))))
-        .border(1.dp, Color.White.copy(alpha = .08f), cardShape).padding(18.dp),
+        .background(Brush.linearGradient(listOf(PrimaryDark, PrimaryDeep, colorResource(R.color.primary_soft))))
+        .border(1.dp, OnPrimary.copy(alpha = .08f), cardShape).padding(18.dp),
     content = content,
 )
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) = Row(
     modifier.alpha(if (enabled) 1f else .4f).clip(CircleShape)
-        .background(Brush.horizontalGradient(listOf(Color(0xFF17683E), Forest, Color(0xFF23814F))))
+        .background(Brush.horizontalGradient(listOf(colorResource(R.color.primary_start), Primary, colorResource(R.color.primary_end))))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = 18.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    CompositionLocalProvider(LocalContentColor provides Color.White) {
+    CompositionLocalProvider(LocalContentColor provides OnPrimary) {
         icon?.let { AppIcon(it, null, Modifier.size(20.dp)) }
         Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
@@ -176,18 +185,19 @@ fun OutlineButton(text: String, modifier: Modifier = Modifier, @DrawableRes icon
 /** Bouton officiel de Google (thème clair) : logo, couleurs et police sont imposés par sa charte. */
 @Composable
 fun GoogleButton(modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Row(
-    modifier.alpha(if (enabled) 1f else .4f).clip(CircleShape).background(Color.White).border(1.dp, Color(0xFF747775), CircleShape)
+    modifier.alpha(if (enabled) 1f else .4f).clip(CircleShape).background(colorResource(R.color.google_background))
+        .border(1.dp, colorResource(R.color.google_outline), CircleShape)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Image(painterResource(R.drawable.ic_google), null, Modifier.size(20.dp))
-    Text("Se connecter avec Google", color = Color(0xFF1F1F1F), fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1)
+    Text("Se connecter avec Google", color = colorResource(R.color.google_text), fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1)
 }
 
 @Composable
 fun IconBadge(@DrawableRes icon: Int) = Box(
-    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ForestDark), contentAlignment = Alignment.Center,
+    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(PrimaryDark), contentAlignment = Alignment.Center,
 ) { AppIcon(icon, null, tint = Accent) }
 
 @Composable
@@ -219,14 +229,16 @@ fun ConfirmDialog(
 
 /** Demande un nom. */
 @Composable
-fun NameDialog(title: String, confirm: String, initial: String = "", onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun NameDialog(
+    title: String, confirm: String, initial: String = "", onDismiss: () -> Unit, label: String = "Nom", dismiss: String = "Annuler", onConfirm: (String) -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) },
         confirmButton = { TextButton({ onDismiss(); onConfirm(name.trim()) }, enabled = name.isNotBlank()) { Text(confirm) } },
-        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+        dismissButton = { TextButton(onDismiss) { Text(dismiss) } },
     )
 }
 

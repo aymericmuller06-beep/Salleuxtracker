@@ -23,12 +23,25 @@ data class Exercise(
     val muscle: String,
     val equipment: String,
     val custom: Boolean = false,
+    /** Réglages de la machine, un par ligne : « Hauteur : 6 ». Voir [machineSettings]. */
+    @ColumnInfo(defaultValue = "") val settings: String = "",
 )
+
+data class MachineSetting(val name: String, val value: String)
+
+val Exercise.machineSettings get() = settings.lines().filter { " : " in it }.map { MachineSetting(it.substringBefore(" : "), it.substringAfter(" : ")) }
+
+fun List<MachineSetting>.encoded() = joinToString("\n") { s ->
+    fun clean(text: String) = text.replace(Regex("[\\s:]+"), " ").trim()
+    "${clean(s.name)} : ${clean(s.value)}"
+}
 
 @Entity(tableName = "routines")
 data class Routine(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
+    /** Nom du dossier qui la range ; vide = aucun. Un dossier existe tant qu'il contient une routine. */
+    @ColumnInfo(defaultValue = "") val folder: String = "",
 )
 
 @Entity(
@@ -44,9 +57,12 @@ data class RoutineExercise(
     val routineId: Long,
     val exerciseId: Long,
     val position: Int,
-    val restSeconds: Int,
+    override val restSeconds: Int,
     @ColumnInfo(defaultValue = "") val note: String = "",
-)
+    @ColumnInfo(defaultValue = "0") override val superset: Int = 0,
+) : Linkable<RoutineExercise> {
+    override fun linked(superset: Int, restSeconds: Int) = copy(superset = superset, restSeconds = restSeconds)
+}
 
 @Entity(
     tableName = "routine_sets",
@@ -73,28 +89,7 @@ data class Workout(
     val finishedAt: Long? = null,
     @ColumnInfo(defaultValue = "") val note: String = "",
     val routineId: Long? = null,
-    val gymId: Long? = null,
 )
-
-/** Une salle. [pulleyFactor] : kilos réels pour 1 kg affiché sur ses poulies, sauf réglage propre à un exercice. */
-@Entity(tableName = "gyms")
-data class Gym(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String,
-    val pulleyFactor: Double = 1.0,
-)
-
-/** Réglage d'une poulie pour un exercice donné, prioritaire sur [Gym.pulleyFactor]. */
-@Entity(
-    tableName = "pulley_scales",
-    primaryKeys = ["gymId", "exerciseId"],
-    foreignKeys = [
-        ForeignKey(Gym::class, ["id"], ["gymId"], onDelete = ForeignKey.CASCADE),
-        ForeignKey(Exercise::class, ["id"], ["exerciseId"], onDelete = ForeignKey.CASCADE),
-    ],
-    indices = [Index("exerciseId")],
-)
-data class PulleyScale(val gymId: Long, val exerciseId: Long, val factor: Double)
 
 @Entity(
     tableName = "workout_exercises",
@@ -109,11 +104,14 @@ data class WorkoutExercise(
     val workoutId: Long,
     val exerciseId: Long,
     val position: Int,
-    val restSeconds: Int,
+    override val restSeconds: Int,
     @ColumnInfo(defaultValue = "") val note: String = "",
-    /** Kilos réels pour 1 kg affiché ; différent de 1 seulement sur certaines poulies. */
+    /** Correspondance de poids : kilos de la poulie habituelle pour 1 kg affiché sur celle-ci. */
     @ColumnInfo(defaultValue = "1") val loadFactor: Double = 1.0,
-)
+    @ColumnInfo(defaultValue = "0") override val superset: Int = 0,
+) : Linkable<WorkoutExercise> {
+    override fun linked(superset: Int, restSeconds: Int) = copy(superset = superset, restSeconds = restSeconds)
+}
 
 @Entity(
     tableName = "workout_sets",
@@ -136,6 +134,8 @@ data class WorkoutSet(
     val targetReps: Int? = null,
     /** Record battu, calculé à la fin de la séance. */
     @ColumnInfo(defaultValue = "0") val pr: Boolean = false,
+    /** Chrono en marche depuis cet instant ; null à l'arrêt. */
+    val timerStart: Long? = null,
 )
 
 data class RoutineExerciseFull(
@@ -152,6 +152,7 @@ data class RoutineFull(
     val items: List<RoutineExerciseFull>,
 ) {
     val sortedItems get() = items.sortedBy { it.item.position }
+    val blocks get() = sortedItems.blocks { it.item.superset }
 }
 
 data class WorkoutExerciseFull(
@@ -173,6 +174,7 @@ data class WorkoutFull(
     val exercises: List<WorkoutExerciseFull>,
 ) {
     val sortedExercises get() = exercises.sortedBy { it.item.position }
+    val blocks get() = sortedExercises.blocks { it.item.superset }
     val doneSets get() = exercises.flatMap { it.sets }.filter { it.done }
 
     /** Hors échauffement et hors exercices chronométrés. */
@@ -187,13 +189,15 @@ data class LoggedSet(val workoutId: Long, val startedAt: Long, val weight: Doubl
 data class SetDraft(val type: SetType = SetType.NORMAL, val weight: Double? = null, val reps: Int? = 10)
 data class ExerciseDraft(
     val exerciseId: Long,
-    val restSeconds: Int = DEFAULT_REST_SECONDS,
+    override val restSeconds: Int = DEFAULT_REST_SECONDS,
     val note: String = "",
     val sets: List<SetDraft> = List(3) { SetDraft() },
-)
+    override val superset: Int = 0,
+) : Linkable<ExerciseDraft> {
+    override fun linked(superset: Int, restSeconds: Int) = copy(superset = superset, restSeconds = restSeconds)
+}
 
 /** Tout ce qui part dans la sauvegarde. */
 data class Snapshot(
     val exercises: List<Exercise>, val routines: List<RoutineFull>, val workouts: List<WorkoutFull>,
-    val gyms: List<Gym> = emptyList(), val scales: List<PulleyScale> = emptyList(),
 )

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.SetType
 import com.example.salleuxtracker.data.formatClock
 import com.example.salleuxtracker.ui.theme.Accent
@@ -49,9 +50,12 @@ private val restOptions = listOf(0, 30, 45, 60, 75, 90, 105, 120, 150, 180, 210,
 private fun restLabel(seconds: Int) = if (seconds == 0) "désactivé" else formatClock(seconds.toLong())
 
 @Composable
-fun RestMenu(seconds: Int, onChange: (Int) -> Unit) = Box {
+fun RestMenu(seconds: Int, label: String = "Repos", onChange: (Int) -> Unit) = Box {
     var open by remember { mutableStateOf(false) }
-    TextButton({ open = true }, contentPadding = PaddingValues(0.dp)) { Text("Repos : ${restLabel(seconds)}") }
+    TextButton({ open = true }, contentPadding = PaddingValues(0.dp)) {
+        AppIcon(R.drawable.ic_timer, null, Modifier.padding(end = 6.dp).size(18.dp))
+        Text("$label : ${restLabel(seconds)}")
+    }
     DropdownMenu(open, { open = false }) {
         restOptions.forEach { DropdownMenuItem({ Text(restLabel(it)) }, { open = false; onChange(it) }) }
     }
@@ -79,7 +83,8 @@ fun SetBadge(types: List<SetType>, index: Int, onType: (SetType) -> Unit, onDele
         )
     }
     DropdownMenu(menu, { menu = false }) {
-        SetType.entries.forEach {
+        // « À l'échec » n'est plus proposé ; il reste lisible sur les séances déjà faites.
+        (SetType.entries - SetType.FAILURE).forEach {
             DropdownMenuItem(
                 { Text(it.label, color = if (it == type) Accent else MaterialTheme.colorScheme.onSurface) },
                 { menu = false; onType(it) },

@@ -1,11 +1,9 @@
 package com.example.salleuxtracker
 
 import com.example.salleuxtracker.data.Exercise
-import com.example.salleuxtracker.data.Gym
 import com.example.salleuxtracker.data.Metric
 import com.example.salleuxtracker.data.PULLEY
 import com.example.salleuxtracker.data.Period
-import com.example.salleuxtracker.data.PulleyScale
 import com.example.salleuxtracker.data.Record
 import com.example.salleuxtracker.data.SetType
 import com.example.salleuxtracker.data.Suggestion
@@ -16,7 +14,6 @@ import com.example.salleuxtracker.data.convertLoad
 import com.example.salleuxtracker.data.findRecords
 import com.example.salleuxtracker.data.muscleLoad
 import com.example.salleuxtracker.data.muscles
-import com.example.salleuxtracker.data.pulleyFactor
 import com.example.salleuxtracker.data.rankExercises
 import com.example.salleuxtracker.data.recentRecords
 import com.example.salleuxtracker.data.secondaryMuscles
@@ -58,13 +55,6 @@ class InsightsTest {
         assertEquals("même poulie : rien n'est arrondi", 6.8, convertLoad(6.8, .5, .5), 0.0)
     }
 
-    @Test fun exerciseSettingBeatsGymSetting() {
-        val gym = Gym(1, "Centre", .5)
-        val scales = listOf(PulleyScale(1, 7, .8), PulleyScale(2, 8, .9))
-        assertEquals(.8, pulleyFactor(gym, 7, scales), 0.0)
-        assertEquals(.5, pulleyFactor(gym, 8, scales), 0.0)
-    }
-
     @Test fun periodsCoverEveryDayOnce() {
         for (period in Period.entries) {
             val s = slices(emptyList(), period, today, ZoneOffset.UTC)
@@ -91,7 +81,7 @@ class InsightsTest {
         assertEquals("sans historique, les plus populaires", "Développé couché", fresh.first().name)
         assertEquals(all.size, fresh.toSet().size)
 
-        val curl = named("Spider curl")
+        val curl = named("Curl pupitre barre")
         val hack = named("Hack squat")
         val leg = named("Leg extension")
         val history = listOf(
@@ -108,7 +98,7 @@ class InsightsTest {
 
     @Test fun popularNamesExist() {
         val top = rankExercises(all, emptyList(), emptyList(), now).take(51).map { it.name }
-        assertTrue(top.contains("Course à pied"))
+        assertTrue(top.contains("Course sur tapis"))
     }
 
     @Test fun liftsAndRecords() {
