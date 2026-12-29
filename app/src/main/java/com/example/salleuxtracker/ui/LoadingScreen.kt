@@ -133,7 +133,8 @@ private val dust = List(12) {
 
 internal fun DrawScope.drawLogo(logo: LogoStrokes, t: Float, color: Color) = withTransform({
     scale(size.width / LOGO_WIDTH, size.width / LOGO_WIDTH, Offset.Zero)
-    translate(-12f, -70f)
+    // 12 et 70 : origine du dessin. Le reste le centre à l'œil, son poids étant en bas à gauche.
+    translate(-12f + 21f, -70f - 31f)
 }) {
     val stroke = Stroke(THICK, cap = StrokeCap.Round, join = StrokeJoin.Round)
     fun line(path: Path) = drawPath(path, color, style = stroke)
