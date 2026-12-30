@@ -10,9 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import com.example.salleuxtracker.MainActivity
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.ActiveWorkout
@@ -21,7 +21,9 @@ object Notifications {
     const val WORKOUT_ID = 1
     private const val REST_DONE_ID = 2
     private const val WORKOUT_CHANNEL = "workout"
-    private const val REST_CHANNEL = "rest_done"
+    // Le son d'un canal est figé à sa création : en changer demande un nouveau canal.
+    private const val REST_CHANNEL = "rest_default"
+    private const val REST_SILENT_CHANNEL = "rest_silent"
 
     fun allowed(context: Context) = manager(context).areNotificationsEnabled() && (
         Build.VERSION.SDK_INT < 33 ||
@@ -30,30 +32,37 @@ object Notifications {
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-    fun createChannels(context: Context) = manager(context).createNotificationChannels(
-        listOf(
-            // Importance normale mais muette : une importance basse serait masquée de l'écran verrouillé.
-            NotificationChannel(WORKOUT_CHANNEL, "Séance en cours", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Chrono de la séance et du repos, visible sur l'écran verrouillé"
-                setSound(null, null)
-                enableVibration(false)
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            },
-            NotificationChannel(REST_CHANNEL, "Fin du repos", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Son et vibration quand le temps de repos est écoulé"
-                setSound(
-                    "android.resource://${context.packageName}/${R.raw.rest_done}".toUri(),
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-                )
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 350, 150, 350)
-                setShowBadge(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            },
-        ),
+    fun createChannels(context: Context) {
+        manager(context).deleteNotificationChannel("rest_done")
+        manager(context).createNotificationChannels(channels())
+    }
+
+    private fun channels() = listOf(
+        // Importance normale mais muette : une importance basse serait masquée de l'écran verrouillé.
+        NotificationChannel(WORKOUT_CHANNEL, "Séance en cours", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Chrono de la séance et du repos, visible sur l'écran verrouillé"
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        },
+        restChannel(REST_CHANNEL, "Fin du repos", "Son du téléphone et vibration quand le temps de repos est écoulé").apply {
+            setSound(
+                Settings.System.DEFAULT_NOTIFICATION_URI,
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+            )
+        },
+        restChannel(REST_SILENT_CHANNEL, "Fin du repos, son joué par l'app", "Quand tu as choisi ton propre son, ou que tu portes des écouteurs").apply { setSound(null, null) },
     )
+
+    private fun restChannel(id: String, name: String, about: String) = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+        description = about
+        enableVibration(true)
+        vibrationPattern = longArrayOf(0, 350, 150, 350)
+        setShowBadge(true)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    }
 
     private fun openWorkout(context: Context) = PendingIntent.getActivity(
         context, 0,
@@ -91,11 +100,12 @@ object Notifications {
         return builder.build()
     }
 
-    fun showRestDone(context: Context) {
+    /** [silent] : l'app joue déjà le son elle-même. */
+    fun showRestDone(context: Context, silent: Boolean) {
         if (!allowed(context)) return
         manager(context).notify(
             REST_DONE_ID,
-            NotificationCompat.Builder(context, REST_CHANNEL)
+            NotificationCompat.Builder(context, if (silent) REST_SILENT_CHANNEL else REST_CHANNEL)
                 .setSmallIcon(R.drawable.ic_logo_mark)
                 .setColor(context.getColor(R.color.notification))
                 .setContentTitle("Repos terminé, à toi !")

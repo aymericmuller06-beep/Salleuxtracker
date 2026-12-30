@@ -22,9 +22,11 @@ android {
 
     buildTypes {
         release {
+            // Même clé que la version de développement : s'installe par-dessus en gardant les données, et Google la reconnaît.
+            // Pour le Play Store, il faudra une clé à part.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }

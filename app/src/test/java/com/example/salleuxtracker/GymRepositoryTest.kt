@@ -64,7 +64,7 @@ class GymRepositoryTest {
         assertEquals(50.0, active.previous[b]!!.single().weight!!, 0.0)
         val next = active.full.sortedExercises[0].sortedSets[0]
         repo.check(next.id, 55.0, 8)
-        assertEquals(setOf(next.id), repo.active.first()!!.prs)
+        assertEquals(setOf(next.id), repo.active.first()!!.prs.keys)
         repo.finishWorkout(active.full.workout.id, now = 12_000)
         assertTrue(repo.history.first().first().doneSets.single().pr)
     }
@@ -103,7 +103,7 @@ class GymRepositoryTest {
         repo.setFactor(card().item.id, .5)
         assertEquals("10 kg chez A = 20 kg affichés chez B", 20.0, repo.active.first()!!.previous[pulley]!!.single().weight!!, 0.0)
         repo.check(card().sets.single().id, 20.0, 10)
-        assertEquals(emptySet<Long>(), repo.active.first()!!.prs)
+        assertEquals(emptySet<Long>(), repo.active.first()!!.prs.keys)
         assertEquals(100.0, repo.active.first()!!.full.volume, 0.0)
         repo.finishWorkout(b, now = 4_000)
 
@@ -113,6 +113,27 @@ class GymRepositoryTest {
         assertEquals(listOf(.5, 1.0), repo.factors(pulley).first())
         repo.replaceExercise(card().item.id, bench)
         assertEquals("pas sur un autre exercice", 1.0, card().item.loadFactor, 0.0)
+    }
+
+    /** La requête SQL et le calcul en mémoire doivent dire la même chose. */
+    @Test fun repsRecordsAndEditing() = runBlocking {
+        val pull = repo.exercises.first().first { it.name == "Tractions" }.id
+        suspend fun session(start: Long, reps: Int): Long {
+            val w = repo.startWorkout(null, now = start)
+            repo.addExercises(w, listOf(pull))
+            repo.check(repo.active.first()!!.full.exercises.single().sets.single().id, null, reps)
+            return w
+        }
+        val first = session(1_000, 8)
+        repo.finishWorkout(first, now = 2_000)
+        val second = session(3_000, 10)
+        assertEquals(listOf(RecordKind.REPS), repo.active.first()!!.prs.values.toList())
+        repo.finishWorkout(second, now = 4_000)
+        assertTrue(repo.history.first().first().doneSets.single().pr)
+
+        repo.setReps(repo.finished(first).first()!!.full.doneSets.single().id, 12)
+        repo.closeEdit(first)
+        assertEquals("corriger la première séance retire le record de la seconde", 0, repo.history.first().sumOf { w -> w.doneSets.count { it.pr } })
     }
 
     @Test fun machineSettingsAreKept() = runBlocking {
@@ -274,7 +295,38 @@ class GymRepositoryTest {
     /** Faux Google Sheets : applique le lot de requêtes puis resert les valeurs comme la vraie API. */
     private class FakeGoogle : Transport {
         val sheets = mutableMapOf(0 to ("Feuille 1" to JSONArray()))
+        /** Fichiers de Drive, par id. */
+        val files = linkedMapOf<String, JSONObject>()
+        val written = mutableListOf<String>()
+        var failWrites = false
+
+        private fun drive(method: String, url: String, body: String?): String {
+            val id = url.substringAfter("/files", "").substringBefore('?').trim('/')
+            val sent = body?.let(::JSONObject)
+            if (method == "POST") {
+                val new = "f${files.size + 1}"
+                files[new] = sent!!.put("id", new)
+                return JSONObject().put("id", new).toString()
+            }
+            if (method == "PATCH") {
+                val file = files.getValue(id)
+                sent!!.keys().forEach { k ->
+                    if (k == "appProperties") sent.getJSONObject(k).let { p -> p.keys().forEach { file.getJSONObject(k).put(it, p.get(it)) } } else file.put(k, sent.get(k))
+                }
+                url.substringAfter("addParents=", "").substringBefore('&').takeIf { it.isNotEmpty() }?.let { file.put("parents", JSONArray().put(it)) }
+                return "{}"
+            }
+            if (id.isNotEmpty()) return files.getValue(id).toString()
+            val marker = java.net.URLDecoder.decode(url, "UTF-8").substringAfter("key='").substringBefore("'")
+            return JSONObject().put("files", JSONArray(files.values.filter { !it.optBoolean("trashed") && it.getJSONObject("appProperties").has(marker) })).toString()
+        }
+
         override fun request(method: String, url: String, body: String?): String {
+            if ("/drive/" in url) return drive(method, url, body)
+            if (method == "POST") {
+                if (failWrites) throw java.io.IOException("coupure")
+                written += url.substringAfter("spreadsheets/").substringBefore(':')
+            }
             if (method == "GET" && "values:batchGet" in url) {
                 val ranges = JSONArray()
                 SheetTab.entries.forEach { tab ->
@@ -306,6 +358,51 @@ class GymRepositoryTest {
             }
             return "{}"
         }
+    }
+
+    /** Une copie par semaine, deux archives à deux semaines d'écart, pendant dix semaines d'usage quotidien. */
+    @Test fun backupsRotate() = runBlocking {
+        val day = 24 * 3_600_000L
+        val start = 1_798_460_000_000
+        val google = FakeGoogle()
+        val api = SheetsApi(google)
+        val data = SheetsCodec().encode(repo.snap())
+        google.files["old"] = JSONObject().put("id", "old").put("name", "Salleux tracker").put("modifiedTime", "2026-12-28T10:00:00.000Z")
+            .put("parents", JSONArray().put("root")).put("appProperties", JSONObject().put(SheetsApi.MARKER, "1"))
+        assertTrue(api.backups().single().legacy)
+
+        var last = api.refresh(data, start, "old", force = false)
+        assertEquals("l'ancien fichier devient la copie de la semaine, dans le dossier", "old" to last.folderId, last.weekId to google.files.getValue("old").getJSONArray("parents").getString(0))
+        for (d in 1..70) {
+            val now = start + d * day
+            last = api.refresh(data, now, last.weekId, force = false)
+            val files = api.backups()
+            assertEquals(1, files.count { it.kind == CopyKind.WEEK })
+            val archives = files.filter { it.kind == CopyKind.ARCHIVE }.map { (now - it.savedAt) / day }.sorted()
+            assertEquals(if (d < 14) 1 else 2, archives.size)
+            assertTrue("jour $d : $archives", archives.first() < 14 && archives.last() < 28)
+            assertTrue(now - last.weekAt < 7 * day)
+        }
+        assertEquals("onze copies de la semaine, six archives", 11 to 6, google.written.count { it == "old" } to google.written.count { it != "old" })
+        assertEquals("un seul dossier", 1, google.files.values.count { it.getJSONObject("appProperties").has(SheetsApi.FOLDER) })
+
+        api.refresh(data, start + 70 * day + 1, last.weekId, force = true)
+        assertEquals("à la demande : seulement la copie de la semaine", 18, google.written.size)
+    }
+
+    @Test fun interruptedArchiveIsReusedAndOldOnesKept() = runBlocking {
+        val day = 24 * 3_600_000L
+        val google = FakeGoogle()
+        val api = SheetsApi(google)
+        val data = SheetsCodec().encode(repo.snap())
+        val week = api.refresh(data, 100 * day, null, false).weekId
+        api.refresh(data, 114 * day, week, false)
+        google.failWrites = true
+        repeat(3) { runCatching { api.refresh(data, 128 * day, week, false) } }
+        assertEquals("deux archives complètes, une seule inachevée", listOf(0L, 100 * day, 114 * day), api.backups().filter { it.kind == CopyKind.ARCHIVE }.map { it.savedAt }.sorted())
+        google.failWrites = false
+        api.refresh(data, 129 * day, week, false)
+        assertEquals(listOf(114 * day, 129 * day), api.backups().filter { it.kind == CopyKind.ARCHIVE }.map { it.savedAt }.sorted())
     }
 
     @Test fun backupRestoresEverythingOnNewPhone() = runBlocking {

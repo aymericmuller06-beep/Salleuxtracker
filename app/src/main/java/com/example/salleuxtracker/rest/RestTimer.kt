@@ -46,7 +46,16 @@ class RestTimer(private val app: SalleuxApp, private val scope: CoroutineScope) 
 
     fun start(seconds: Int) {
         Notifications.cancelRestDone(app)
+        app.sound.stop()
         schedule(Rest(SystemClock.elapsedRealtime() + seconds * 1000L, seconds * 1000L))
+    }
+
+    /** Allonge ou raccourcit le repos en cours ; le raccourcir au-delà de ce qui reste le termine, sans sonner. */
+    @Synchronized
+    fun adjust(seconds: Int) {
+        val rest = _state.value ?: return
+        val delta = seconds * 1000L
+        if (rest.leftMs + delta <= 0) stop() else schedule(Rest(rest.endsAt + delta, rest.totalMs + delta))
     }
 
     @Synchronized
@@ -76,14 +85,17 @@ class RestTimer(private val app: SalleuxApp, private val scope: CoroutineScope) 
 
     /** Sonne si le repos est réellement terminé ; sans effet s'il l'a déjà été ou s'il a été prolongé. */
     fun finish() {
-        synchronized(this) {
+        val played = synchronized(this) {
             val rest = _state.value ?: return
             if (rest.leftMs > 500) return
+            // Avant de rendre la main au service, qui s'arrête sans séance, ni repos, ni son en cours.
+            val played = app.sound.play()
             _state.value = null
             prefs.edit { clear() }
             alarms.cancel(alarmIntent())
+            played
         }
-        Notifications.showRestDone(app)
+        Notifications.showRestDone(app, silent = played)
     }
 
     private fun alarmIntent() = PendingIntent.getBroadcast(

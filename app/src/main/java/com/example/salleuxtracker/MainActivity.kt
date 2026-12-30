@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -123,6 +124,7 @@ fun SalleuxTrackerApp(
     fun open(route: String) = nav.navigate(route) { launchSingleTop = true }
 
     BackgroundWorkout(vm)
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.backup.requestSync() }
     val active by vm.active.collectAsStateWithLifecycle()
     LaunchedEffect(openWorkout, active != null) {
         if (openWorkout && active != null) {
@@ -153,7 +155,7 @@ fun SalleuxTrackerApp(
             val ready by vm.ready.collectAsStateWithLifecycle()
             // Le logo se dessine à l'ouverture seulement.
             var opened by rememberSaveable { mutableStateOf(false) }
-            if (!ready || !opened) return@composable LoadingScreen { opened = true }
+            if (!ready || !opened) return@composable LoadingScreen(ready) { opened = true }
             var tab by rememberSaveable { mutableStateOf(Tab.STATS) }
             val history by vm.history.collectAsStateWithLifecycle()
             // Historique est grisé tant qu'il est vide.

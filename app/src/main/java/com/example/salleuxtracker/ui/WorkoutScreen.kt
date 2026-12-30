@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import com.example.salleuxtracker.data.Effort
 import com.example.salleuxtracker.data.Load
 import com.example.salleuxtracker.data.MACHINE
 import com.example.salleuxtracker.data.PULLEY
+import com.example.salleuxtracker.data.RecordKind
 import com.example.salleuxtracker.data.WorkoutExerciseFull
 import com.example.salleuxtracker.data.WorkoutSet
 import com.example.salleuxtracker.data.effort
@@ -65,11 +67,11 @@ import com.example.salleuxtracker.data.load
 import com.example.salleuxtracker.data.parseWeight
 import com.example.salleuxtracker.data.suggestion
 import com.example.salleuxtracker.ui.theme.Accent
-import com.example.salleuxtracker.ui.theme.Gold
 import com.example.salleuxtracker.ui.theme.OnAccent
 import com.example.salleuxtracker.ui.theme.OnPrimary
 import com.example.salleuxtracker.ui.theme.Primary
 import com.example.salleuxtracker.ui.theme.PrimaryDark
+import com.example.salleuxtracker.ui.theme.RecordColor
 
 /** Séance en cours. */
 @Composable
@@ -85,8 +87,8 @@ fun WorkoutScreen(vm: GymViewModel, onClose: () -> Unit, onFinished: (Long) -> U
         vm, state, editing = false, title = workout.workout.name, onBack = onClose,
         action = { PrimaryButton("Terminer") { focus.clearFocus(); dialog = "finish" } },
         bottomBar = { RestBar(vm) },
-        header = {
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        banner = {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 10.dp)) {
                 val now = rememberNow(1000, System::currentTimeMillis)
                 Stat("Durée", formatClock((now - workout.workout.startedAt) / 1000), Modifier.weight(1f))
                 Stat("Volume", formatVolume(workout.volume), Modifier.weight(1f))
@@ -165,7 +167,7 @@ fun EditWorkoutScreen(vm: GymViewModel, id: Long, onClose: () -> Unit) {
 @Composable
 private fun WorkoutEditor(
     vm: GymViewModel, state: ActiveWorkout, editing: Boolean, title: String, onBack: () -> Unit,
-    action: @Composable () -> Unit, header: @Composable () -> Unit,
+    action: @Composable () -> Unit, banner: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {}, footer: @Composable () -> Unit = {},
 ) {
     // "add", ou l'id de l'exercice à remplacer.
@@ -190,9 +192,11 @@ private fun WorkoutEditor(
     Screen(
         title, Modifier.imePadding(), onBack = onBack,
         actions = { action(); Box(Modifier.width(8.dp)) }, bottomBar = bottomBar,
-    ) { padding ->
+    ) { padding -> Column(Modifier.fillMaxSize().padding(padding)) {
+        // Hors de la liste : reste visible quand elle défile.
+        banner()
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding), state = listState,
+            Modifier.weight(1f).fillMaxWidth(), state = listState,
             contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
@@ -230,7 +234,7 @@ private fun WorkoutEditor(
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -263,9 +267,8 @@ private fun ExerciseCard(
             if (full.exercise.equipment == MACHINE) MachineSettings(full.exercise) { vm.setMachineSettings(full.exercise.id, it) }
         }
         if (timer) {
-            val last = state.previous[full.exercise.id]?.firstOrNull()?.reps
             // Pendant la séance, un seul chrono suffit.
-            (if (editing) sets else sets.take(1)).forEach { key(it.id) { TimerRow(vm, it, last, editing) } }
+            (if (editing) sets else sets.take(1)).forEach { key(it.id) { TimerRow(vm, it, editing) } }
             return@Column
         }
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,7 +279,7 @@ private fun ExerciseCard(
             HeaderCell("", Modifier.width(52.dp))
         }
         sets.forEachIndexed { index, set ->
-            key(set.id) { SetRow(vm, full, index, sets, state.previous[full.exercise.id].orEmpty(), set.id in state.prs || (editing && set.pr), editing) }
+            key(set.id) { SetRow(vm, full, index, sets, state.previous[full.exercise.id].orEmpty(), state.prs[set.id], editing) }
         }
         SoftButton("Ajouter une série", Modifier.fillMaxWidth().padding(16.dp, 8.dp), R.drawable.ic_add) { vm.addSet(id) }
     }
@@ -290,33 +293,36 @@ private fun ExerciseCard(
 
 @Composable
 private fun SetRow(
-    vm: GymViewModel, full: WorkoutExerciseFull, index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>, pr: Boolean, editing: Boolean,
+    vm: GymViewModel, full: WorkoutExerciseFull, index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>, record: RecordKind?, editing: Boolean,
 ) {
     val set = sets[index]
     val hint = suggestion(index, sets, previous, full.item.loadFactor)
     val focus = LocalFocusManager.current
     val label = "${full.exercise.name}, série ${index + 1}"
     Row(
-        Modifier.fillMaxWidth().background(if (set.done) PrimaryDark else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.fillMaxWidth().background(if (record != null) RecordColor.copy(alpha = .3f) else if (set.done) PrimaryDark else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SetBadge(sets.map { it.type }, index, { vm.setType(set.id, it) }) { vm.deleteSet(set.id) }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            if (pr) AppIcon(R.drawable.ic_trophy, "Record battu", Modifier.size(18.dp).padding(end = 2.dp), Gold)
             Text(
-                previous.getOrNull(index)?.let { full.exercise.formatSet(it.weight, it.reps) } ?: if (pr) "Record" else if (editing) "" else "–",
+                previous.getOrNull(index)?.let { full.exercise.formatSet(it.weight, it.reps) } ?: if (editing) "" else "–",
                 textAlign = TextAlign.Center, maxLines = 1,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (full.exercise.load != Load.NONE) NumberField(
-            set.weight?.let(::formatWeight).orEmpty(), hint.weight?.let(::formatWeight) ?: "0", "$label, ${full.exercise.load.header}", true,
-            Modifier.width(76.dp),
-        ) { vm.setWeight(set.id, parseWeight(it)) }
-        NumberField(
-            set.reps?.toString().orEmpty(), hint.reps?.toString() ?: "0", "$label, répétitions", false,
-            Modifier.width(62.dp),
-        ) { vm.setReps(set.id, it.toIntOrNull()) }
+        if (full.exercise.load != Load.NONE) Crowned(record == RecordKind.WEIGHT) {
+            NumberField(
+                set.weight?.let(::formatWeight).orEmpty(), hint.weight?.let(::formatWeight) ?: "0", "$label, ${full.exercise.load.header}", true,
+                Modifier.width(76.dp),
+            ) { vm.setWeight(set.id, parseWeight(it)) }
+        }
+        Crowned(record == RecordKind.REPS) {
+            NumberField(
+                set.reps?.toString().orEmpty(), hint.reps?.toString() ?: "0", "$label, ${full.exercise.effort.header}", false,
+                Modifier.width(62.dp),
+            ) { vm.setReps(set.id, it.toIntOrNull()) }
+        }
         FilledIconToggleButton(
             checked = set.done,
             onCheckedChange = { checked ->
@@ -336,19 +342,21 @@ private fun SetRow(
     }
 }
 
+/** Pose la couronne sur le coin de la valeur qui fait le record. */
+@Composable
+private fun Crowned(on: Boolean, field: @Composable () -> Unit) = Box {
+    field()
+    if (on) AppIcon(R.drawable.ic_crown, "Record battu", Modifier.align(Alignment.TopEnd).offset(y = (-5).dp).size(20.dp), RecordColor)
+}
+
 /** Échauffement : un chrono qui compte, et rien d'autre. Il continue même si on quitte l'écran. */
 @Composable
-private fun TimerRow(vm: GymViewModel, set: WorkoutSet, last: Int?, editing: Boolean) {
+private fun TimerRow(vm: GymViewModel, set: WorkoutSet, editing: Boolean) {
     var fixing by remember { mutableStateOf(false) }
     val start = set.timerStart
     val seconds = if (start == null) (set.reps ?: 0).toLong() else (rememberNow(500, System::currentTimeMillis) - start) / 1000
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(formatClock(seconds), style = MaterialTheme.typography.displaySmall, color = if (start != null || set.done) Accent else MaterialTheme.colorScheme.onSurface)
-            if (last != null && !editing) {
-                Text("Dernière fois : ${formatClock(last.toLong())}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Text(formatClock(seconds), Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.displaySmall, color = if (start != null || set.done) Accent else MaterialTheme.colorScheme.onSurface)
         when {
             editing -> Unit
             start != null -> PrimaryButton("Arrêter", icon = R.drawable.ic_check) { vm.stopTimer(set.id) }
@@ -386,16 +394,22 @@ private fun RestBar(vm: GymViewModel) {
     val now = rememberNow(100, SystemClock::elapsedRealtime)
     val left = (rest.endsAt - now).coerceAtLeast(0)
     Row(
-        Modifier.navigationBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.navigationBarsPadding().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        RestStep("−15 s", "Retirer 15 secondes de repos") { vm.rest.adjust(-15) }
         Box(Modifier.weight(1f).height(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             Box(Modifier.fillMaxWidth((left.toFloat() / rest.totalMs).coerceIn(0f, 1f)).fillMaxHeight().background(Primary))
             Text(formatClock((left + 999) / 1000), Modifier.align(Alignment.Center), style = MaterialTheme.typography.titleLarge, color = OnPrimary)
         }
+        RestStep("+15 s", "Ajouter 15 secondes de repos") { vm.rest.adjust(15) }
         IconButton(vm.rest::stop) { AppIcon(R.drawable.ic_close, "Passer le repos", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+@Composable
+private fun RestStep(text: String, description: String, onClick: () -> Unit) =
+    TextButton(onClick, Modifier.semantics { contentDescription = description }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(text, maxLines = 1) }
 
 /** Séance en cours : barre claire et pleine, à l'opposé des cartes sombres de l'accueil. Elle se vide pendant le repos. */
 @Composable

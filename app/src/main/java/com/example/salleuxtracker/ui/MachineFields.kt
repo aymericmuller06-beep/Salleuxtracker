@@ -2,7 +2,6 @@ package com.example.salleuxtracker.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,15 +53,16 @@ private fun Chip(icon: Int?, onClick: (() -> Unit)?, content: @Composable () -> 
 }
 
 /** Bandeau des réglages d'une machine (hauteur, siège…), gardés d'une séance à l'autre. [onChange] null = lecture seule. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MachineSettings(exercise: Exercise, onChange: ((List<MachineSetting>) -> Unit)?) {
     val settings = exercise.machineSettings
     if (settings.isEmpty() && onChange == null) return
     // -1 = nouveau, null = fermé.
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         settings.forEachIndexed { i, s ->
             Chip(null, onChange?.let { { editing = i } }) {

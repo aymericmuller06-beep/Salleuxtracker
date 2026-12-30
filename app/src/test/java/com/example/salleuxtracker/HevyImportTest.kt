@@ -87,7 +87,7 @@ bien","Treadmill",,"",0,"normal",,,2.5,900,
         val a = workout(1, 0, bench to listOf(set(0, 100.0, 5, id = 1)))
         val b = workout(2, 1, bench to listOf(set(0, 90.0, 5, id = 2)))
         val c = workout(3, 2, bench to listOf(set(0, 95.0, 5, id = 3)))
-        assertEquals(mapOf(1L to emptySet(), 2L to emptySet(), 3L to emptySet<Long>()), allRecords(listOf(a, b, c)))
-        assertEquals("sans la première séance, 95 kg redevient un record", mapOf(2L to emptySet(), 3L to setOf(3L)), allRecords(listOf(b, c)))
+        assertEquals(mapOf(1L to emptySet(), 2L to emptySet(), 3L to emptySet<Long>()), allRecords(listOf(a, b, c)).mapValues { it.value.keys })
+        assertEquals("sans la première séance, 95 kg redevient un record", mapOf(2L to emptySet(), 3L to setOf(3L)), allRecords(listOf(b, c)).mapValues { it.value.keys })
     }
 }

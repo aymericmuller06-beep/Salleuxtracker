@@ -6,6 +6,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import com.example.salleuxtracker.R
+import com.example.salleuxtracker.data.CARDIO
+import com.example.salleuxtracker.data.Exercise
+import com.example.salleuxtracker.data.STRETCH
+import com.example.salleuxtracker.data.WARM_UP
 
 // Les valeurs sont dans res/values/colors.xml, seul endroit que l'icône et l'écran de lancement savent lire aussi.
 
@@ -24,26 +28,22 @@ val Accent: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.
 val OnAccent: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.on_accent)
 val Gold: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.gold)
 
+/** Jaune franc, réservé aux records. */
+val RecordColor: Color @Composable @ReadOnlyComposable get() = colorResource(R.color.record)
+
 /** Teinte des vignettes ; le nom du muscle est toujours écrit à côté. */
 @Composable
 @ReadOnlyComposable
-fun muscleColor(muscle: String): Color = colorResource(muscleRes(muscle))
+fun exerciseColor(exercise: Exercise): Color = colorResource(groupRes(exercise))
 
 @ColorRes
-private fun muscleRes(muscle: String) = when (muscle) {
-    "Pectoraux" -> R.color.muscle_pectoraux
-    "Dos" -> R.color.muscle_dos
-    "Épaules" -> R.color.muscle_epaules
-    "Biceps" -> R.color.muscle_biceps
-    "Triceps" -> R.color.muscle_triceps
-    "Quadriceps" -> R.color.muscle_quadriceps
-    "Ischios" -> R.color.muscle_ischios
-    "Fessiers" -> R.color.muscle_fessiers
-    "Avant-bras" -> R.color.muscle_avant_bras
-    "Adducteurs" -> R.color.muscle_adducteurs
-    "Cardio" -> R.color.muscle_cardio
-    "Étirements" -> R.color.muscle_etirements
-    "Mollets" -> R.color.muscle_mollets
-    "Abdos" -> R.color.muscle_abdos
+private fun groupRes(exercise: Exercise) = if (exercise.name == WARM_UP) R.color.group_warm_up else when (exercise.muscle) {
+    "Pectoraux", "Épaules" -> R.color.group_chest
+    "Dos" -> R.color.group_back
+    "Biceps", "Triceps", "Avant-bras" -> R.color.group_arms
+    "Quadriceps", "Ischios", "Fessiers", "Adducteurs", "Mollets" -> R.color.group_legs
+    "Abdos" -> R.color.group_abs
+    CARDIO -> R.color.group_cardio
+    STRETCH -> R.color.group_warm_up
     else -> R.color.primary
 }

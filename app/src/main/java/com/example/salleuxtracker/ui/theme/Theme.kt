@@ -6,6 +6,8 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import com.example.salleuxtracker.R
@@ -46,5 +48,7 @@ private val RoundShapes = Shapes(
 
 /** Mode sombre uniquement. */
 @Composable
-fun SalleuxTrackerTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = colors(), shapes = RoundShapes, typography = Typography, content = content)
+fun SalleuxTrackerTheme(content: @Composable () -> Unit) {
+    val assets = LocalContext.current.applicationContext.assets
+    MaterialTheme(colorScheme = colors(), shapes = RoundShapes, typography = remember(assets) { typography(assets) }, content = content)
+}

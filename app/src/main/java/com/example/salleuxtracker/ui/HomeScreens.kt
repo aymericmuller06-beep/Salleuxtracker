@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -51,26 +54,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.salleuxtracker.R
 import com.example.salleuxtracker.data.Effort
 import com.example.salleuxtracker.data.MACHINE
+import com.example.salleuxtracker.data.MuscleSets
+import com.example.salleuxtracker.data.RecordKind
 import com.example.salleuxtracker.data.RoutineExerciseFull
 import com.example.salleuxtracker.data.RoutineFull
 import com.example.salleuxtracker.data.SetType
 import com.example.salleuxtracker.data.WorkoutExerciseFull
 import com.example.salleuxtracker.data.WorkoutFull
+import com.example.salleuxtracker.data.allRecords
 import com.example.salleuxtracker.data.effort
 import com.example.salleuxtracker.data.formatSet
 import com.example.salleuxtracker.data.formatWeight
 import com.example.salleuxtracker.data.muscleLoad
+import com.example.salleuxtracker.data.muscleSets
+import com.example.salleuxtracker.data.routineWorkouts
 import com.example.salleuxtracker.ui.theme.Accent
-import com.example.salleuxtracker.ui.theme.Gold
 import com.example.salleuxtracker.ui.theme.OnPrimary
 import com.example.salleuxtracker.ui.theme.Primary
 import com.example.salleuxtracker.ui.theme.PrimaryDeep
+import com.example.salleuxtracker.ui.theme.RecordColor
 
 @Composable
 fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -> Unit) {
     val routines by vm.routines.collectAsStateWithLifecycle()
     val active by vm.active.collectAsStateWithLifecycle()
     val free = active == null
+    val history by vm.history.collectAsStateWithLifecycle()
     val open by vm.openFolders.collectAsStateWithLifecycle()
     val folders = routines.map { it.routine.folder }.filter { it.isNotEmpty() }.distinct()
     var toDelete by remember { mutableStateOf<RoutineFull?>(null) }
@@ -147,7 +156,7 @@ fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -
         ) { vm.deleteRoutine(r.routine.id) }
     }
     routines.find { it.routine.id == preview }?.let { r ->
-        RoutinePreview(r, free, { preview = null }, { onEditRoutine(r.routine.id) }) {
+        RoutinePreview(r, history, free, { preview = null }, { onEditRoutine(r.routine.id) }) {
             vm.startWorkout(r.routine.id)
             onWorkout()
         }
@@ -163,7 +172,7 @@ fun TrainScreen(vm: GymViewModel, onWorkout: () -> Unit, onEditRoutine: (Long) -
 /** Contenu d'une routine, avant de la lancer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RoutinePreview(r: RoutineFull, free: Boolean, onDismiss: () -> Unit, onEdit: () -> Unit, onStart: () -> Unit) = ModalBottomSheet(
+private fun RoutinePreview(r: RoutineFull, history: List<WorkoutFull>, free: Boolean, onDismiss: () -> Unit, onEdit: () -> Unit, onStart: () -> Unit) = ModalBottomSheet(
     onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     Column(Modifier.padding(horizontal = 16.dp)) {
@@ -173,6 +182,8 @@ private fun RoutinePreview(r: RoutineFull, free: Boolean, onDismiss: () -> Unit,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RoutineMuscles(remember(r) { muscleSets(r) })
+            RoutineWorkCard(remember(history, r.routine) { routineWorkouts(history, r.routine) })
             r.blocks.forEach { block ->
                 if (block.size == 1) PlannedExercise(block.single()) else SupersetCard { block.forEach { PlannedExercise(it) } }
             }
@@ -181,6 +192,25 @@ private fun RoutinePreview(r: RoutineFull, free: Boolean, onDismiss: () -> Unit,
             SoftButton("Modifier", icon = R.drawable.ic_edit) { onDismiss(); onEdit() }
             PrimaryButton(if (free) "Démarrer" else "Séance déjà en cours", Modifier.weight(1f), R.drawable.ic_play, free) { onDismiss(); onStart() }
         }
+    }
+}
+
+/** Ce que la routine fait travailler, en séries prévues. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoutineMuscles(load: List<MuscleSets>) {
+    if (load.isEmpty()) return
+    val (targeted, support) = load.partition { it.direct > 0 }
+    AppCard {
+        Text("Ce qu'elle travaille", style = MaterialTheme.typography.titleMedium)
+        BodyMap(load.map { it.muscle to it.total }, Modifier.padding(vertical = 12.dp), 190.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            targeted.sortedByDescending { it.direct }.forEach { Pill("${it.muscle} · ${formatWeight(it.direct)} série${if (it.direct > 1) "s" else ""}") }
+        }
+        if (support.isNotEmpty()) Text(
+            "En soutien : ${support.joinToString { it.muscle.lowercase() }}", Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -348,8 +378,8 @@ private fun HistoryRow(w: WorkoutFull, onDelete: () -> Unit, onClick: () -> Unit
             Text(w.workout.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val records = w.doneSets.count { it.pr }
             if (records > 0) {
-                AppIcon(R.drawable.ic_trophy, "Records", Modifier.size(16.dp), Gold)
-                Text("$records", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge, color = Gold)
+                AppIcon(R.drawable.ic_crown, "Records", Modifier.size(16.dp), RecordColor)
+                Text("$records", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge, color = RecordColor)
             }
         }
         Text(
@@ -369,6 +399,7 @@ fun WorkoutDetailScreen(
     var naming by rememberSaveable { mutableStateOf(false) }
     val active by vm.active.collectAsStateWithLifecycle()
     val workout = history.find { it.workout.id == id }
+    val records = remember(history, id) { allRecords(history.asReversed())[id].orEmpty() }
     Screen(
         workout?.workout?.name.orEmpty(), onBack = onBack,
         actions = {
@@ -400,8 +431,8 @@ fun WorkoutDetailScreen(
             val load = muscleLoad(listOf(workout))
             if (load.isNotEmpty()) item { MuscleCard(load) }
             items(workout.blocks, key = { it.first().item.id }) { block ->
-                if (block.size == 1) DoneExercise(block.single(), onExercise)
-                else SupersetCard { block.forEach { DoneExercise(it, onExercise) } }
+                if (block.size == 1) DoneExercise(block.single(), records, onExercise)
+                else SupersetCard { block.forEach { DoneExercise(it, records, onExercise) } }
             }
         }
     }
@@ -417,7 +448,7 @@ fun WorkoutDetailScreen(
 }
 
 @Composable
-private fun DoneExercise(e: WorkoutExerciseFull, onExercise: (Long) -> Unit) = AppCard(onClick = { onExercise(e.exercise.id) }) {
+private fun DoneExercise(e: WorkoutExerciseFull, records: Map<Long, RecordKind>, onExercise: (Long) -> Unit) = AppCard(onClick = { onExercise(e.exercise.id) }) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         ExerciseThumb(e.exercise, size = 48.dp)
         Text(e.exercise.name, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
@@ -426,14 +457,17 @@ private fun DoneExercise(e: WorkoutExerciseFull, onExercise: (Long) -> Unit) = A
     var number = 0
     e.sortedSets.forEach { s ->
         if (s.type != SetType.WARMUP) number++
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val record = records[s.id]
+        Row(
+            Modifier.padding(top = 4.dp).fillMaxWidth().clip(MaterialTheme.shapes.small)
+                .background(if (record != null) RecordColor.copy(alpha = .3f) else Color.Transparent).padding(6.dp, 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(s.type.short.ifEmpty { "$number" }, Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             val real = if (e.item.loadFactor == 1.0 || s.weight == null) "" else " (${formatWeight(e.load(s))} kg d'habitude)"
-            Text(e.exercise.formatSet(s.weight, s.reps) + real, Modifier.weight(1f))
-            if (s.pr) {
-                AppIcon(R.drawable.ic_trophy, null, Modifier.padding(end = 4.dp).size(16.dp), Gold)
-                Text("Record", style = MaterialTheme.typography.labelMedium, color = Gold)
-            }
+            Text(e.exercise.formatSet(s.weight, s.reps))
+            Text(real)
+            if (record != null) AppIcon(R.drawable.ic_crown, "Record", Modifier.padding(start = 6.dp).size(18.dp), RecordColor)
         }
     }
 }

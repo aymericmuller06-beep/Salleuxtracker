@@ -12,7 +12,8 @@ import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-data class Record(val exerciseId: Long, val weight: Double, val oneRm: Double)
+/** [bare] : plus grand nombre de reps sans charge. [longest] : plus grand nombre de reps, secondes ou minutes, avec ou sans charge. */
+data class Record(val exerciseId: Long, val weight: Double, val oneRm: Double, val bare: Int = 0, val longest: Int = 0)
 
 @Dao
 interface GymDao {
@@ -34,13 +35,14 @@ interface GymDao {
 
     /** Meilleures performances, en kilos réels, des séances terminées avant [before]. */
     @Query(
-        """SELECT we.exerciseId AS exerciseId, MAX(s.weight * we.loadFactor) AS weight,
-        MAX(s.weight * we.loadFactor * CASE WHEN s.reps = 1 THEN 1 ELSE 1 + s.reps / 30.0 END) AS oneRm
+        """SELECT we.exerciseId AS exerciseId, MAX(COALESCE(s.weight, 0) * we.loadFactor) AS weight,
+        MAX(COALESCE(s.weight, 0) * we.loadFactor * CASE WHEN s.reps = 1 THEN 1 ELSE 1 + s.reps / 30.0 END) AS oneRm,
+        MAX(CASE WHEN COALESCE(s.weight, 0) = 0 THEN s.reps ELSE 0 END) AS bare, MAX(s.reps) AS longest
         FROM workout_sets s
         JOIN workout_exercises we ON we.id = s.workoutExerciseId
         JOIN workouts w ON w.id = we.workoutId
         WHERE w.finishedAt IS NOT NULL AND w.startedAt < :before
-        AND s.done = 1 AND s.type != 'WARMUP' AND s.weight > 0 AND s.reps > 0
+        AND s.done = 1 AND s.type != 'WARMUP' AND s.reps > 0
         GROUP BY we.exerciseId""",
     )
     suspend fun records(before: Long): List<Record>

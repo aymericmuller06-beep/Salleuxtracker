@@ -49,13 +49,12 @@ class SheetsCodecTest {
         assertEquals(snapshot.workouts.map { it.doneSets }, result.workouts.map { it.doneSets })
     }
 
-    @Test fun atMostOneBackupPerDay() {
-        val hour = 3_600_000L
+    @Test fun copyAges() {
         val now = 1_798_460_000_000
-        assertEquals("jamais copié", 5_000, backupDelay(0, now))
-        assertEquals(23 * hour, backupDelay(now - hour, now))
-        assertEquals(5_000, backupDelay(now - 30 * hour, now))
-        assertEquals("horloge reculée", 24 * hour, backupDelay(now + 90 * hour, now))
+        assertTrue("jamais copié", due(0, WEEK_MS, now))
+        assertEquals(false, due(now - WEEK_MS + 1, WEEK_MS, now))
+        assertTrue(due(now - WEEK_MS, WEEK_MS, now))
+        assertTrue("horloge reculée", due(now + 1, WEEK_MS, now))
     }
 
     @Test fun rowsMatchHeaders() = codec.encode(snapshot).forEach { (tab, rows) ->

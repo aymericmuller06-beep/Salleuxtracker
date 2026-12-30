@@ -7,20 +7,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
@@ -28,8 +35,10 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.salleuxtracker.R
+import com.example.salleuxtracker.data.MuscleSets
 import com.example.salleuxtracker.data.formatWeight
 import com.example.salleuxtracker.ui.theme.Accent
 import com.example.salleuxtracker.ui.theme.FieldColor
@@ -115,7 +124,7 @@ private fun Body(shapes: List<Shape>, load: Map<String, Double>, max: Double, mo
 
 /** Le corps de face et de dos : plus un muscle a travaillé, plus il est clair. */
 @Composable
-fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier) {
+fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier, height: Dp = 270.dp) {
     val max = load.maxOfOrNull { it.second } ?: 1.0
     val map = load.toMap()
     Column(
@@ -124,7 +133,7 @@ fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier) {
         },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(Modifier.height(270.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(Modifier.height(height), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             Body(front, map, max, Modifier)
             Body(back, map, max, Modifier)
         }
@@ -137,11 +146,63 @@ fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier) {
     }
 }
 
+/** Séries hebdomadaires par muscle généralement conseillées : 10 au moins, 20 au plus. */
+private const val WEEKLY_GOAL = 10.0
+
 private val mainMuscles = listOf("Pectoraux", "Dos", "Épaules", "Biceps", "Triceps", "Quadriceps", "Ischios", "Fessiers", "Mollets", "Abdos")
 
-/** Récap des muscles : le corps, puis les séries par muscle. [forgotten] : signale aussi les muscles délaissés. */
+private fun half(sets: Double) = Math.round(sets * 2) / 2.0
+
+/** Séries par muscle et par semaine, en moyenne ; ceux sous l'objectif sont repliés. */
 @Composable
-fun MuscleCard(load: List<Pair<String, Double>>, forgotten: Boolean = false) = AppCard {
+fun WeeklyMuscleCard(load: List<MuscleSets>) = AppCard {
+    var all by rememberSaveable { mutableStateOf(false) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val support = colorResource(R.color.support)
+    Text("Séries par muscle et par semaine", style = MaterialTheme.typography.titleMedium)
+    Text("Moyenne sur un mois", style = MaterialTheme.typography.bodySmall, color = muted)
+    BodyMap(load.map { it.muscle to it.total }, Modifier.padding(top = 12.dp))
+    val (reached, below) = (load + (mainMuscles - load.map { it.muscle }.toSet()).map { MuscleSets(it, 0.0, 0.0) }).partition { half(it.total) >= WEEKLY_GOAL }
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        @Composable
+        fun Key(color: Color, text: String) {
+            Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            Text(text, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.labelMedium, color = muted)
+        }
+        Key(Accent, "Muscle visé")
+        Key(support, "En soutien")
+    }
+    if (reached.isEmpty()) Text("Aucun muscle n'atteint 10 séries par semaine.", Modifier.padding(top = 10.dp), color = muted)
+    (if (all) reached + below else reached).forEach { m ->
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.muscle, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HalfBar(m, 0.0, support, Modifier.weight(1f))
+                HalfBar(m, WEEKLY_GOAL, support, Modifier.weight(1f))
+            }
+            Text(formatWeight(half(m.total)), Modifier.width(44.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 96.dp, end = 44.dp, top = 4.dp)) {
+        val small = MaterialTheme.typography.labelSmall
+        Text("0", Modifier.weight(1f), style = small, color = muted)
+        Text("10", style = small, color = muted)
+        Text("20", Modifier.weight(1f), textAlign = TextAlign.End, style = small, color = muted)
+    }
+    if (below.isNotEmpty()) SoftButton(if (all) "Réduire" else "Voir les ${below.size} autres muscles", Modifier.fillMaxWidth().padding(top = 10.dp)) { all = !all }
+}
+
+/** Dix séries de la barre à partir de [from] : le travail direct d'abord, le soutien à sa suite. */
+@Composable
+private fun HalfBar(m: MuscleSets, from: Double, support: Color, modifier: Modifier) = Box(modifier.height(10.dp).clip(RoundedCornerShape(4.dp)).background(FieldColor)) {
+    fun part(sets: Double) = ((sets - from) / WEEKLY_GOAL).toFloat().coerceIn(0f, 1f)
+    Box(Modifier.fillMaxWidth(part(m.total)).fillMaxHeight().background(support))
+    Box(Modifier.fillMaxWidth(part(m.direct)).fillMaxHeight().background(Accent))
+}
+
+/** Récap des muscles : le corps, puis les séries par muscle. */
+@Composable
+fun MuscleCard(load: List<Pair<String, Double>>) = AppCard {
     Text("Muscles travaillés", style = MaterialTheme.typography.titleMedium)
     BodyMap(load, Modifier.padding(top = 12.dp))
     if (load.isEmpty()) {
@@ -166,10 +227,4 @@ fun MuscleCard(load: List<Pair<String, Double>>, forgotten: Boolean = false) = A
             )
         }
     }
-    Text(
-        "En séries ; un muscle qui aide sur le mouvement compte pour une demi-série.", Modifier.padding(top = 12.dp),
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    val missing = mainMuscles - load.map { it.first }.toSet()
-    if (forgotten && missing.isNotEmpty()) Text("À ne pas oublier : ${missing.joinToString()}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
 }

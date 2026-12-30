@@ -35,41 +35,56 @@ fun suggestion(index: Int, sets: List<WorkoutSet>, previous: List<WorkoutSet>, f
     )
 }
 
+/** Ce qui fait le record : la charge, ou le nombre de reps (la durée pour un exercice au temps). */
+enum class RecordKind { WEIGHT, REPS }
+
+private fun WorkoutExerciseFull.toRecord(s: WorkoutSet) = (s.reps ?: 0).let { reps ->
+    Record(exercise.id, load(s), oneRepMax(load(s), reps), if (load(s) == 0.0) reps else 0, reps)
+}
+
+private fun Record.max(o: Record) =
+    Record(exerciseId, maxOf(weight, o.weight), maxOf(oneRm, o.oneRm), maxOf(bare, o.bare), maxOf(longest, o.longest))
+
+private fun Exercise.recordKind(new: Record, best: Record): RecordKind? {
+    // D'une poulie à l'autre, l'arrondi du poids affiché ne doit pas passer pour un record.
+    val margin = if (equipment == PULLEY) 1.01 else 1.0
+    return when {
+        effort == Effort.TIMER || muscle == STRETCH -> null
+        effort != Effort.REPS -> RecordKind.REPS.takeIf { best.longest in 1..<new.longest }
+        new.weight > best.weight * margin + 1e-6 -> RecordKind.WEIGHT
+        new.weight > 0 -> RecordKind.REPS.takeIf { new.oneRm > best.oneRm * margin + 1e-6 }
+        // Sans charge, les reps ne se comparent que si l'exercice n'a jamais été lesté.
+        else -> RecordKind.REPS.takeIf { best.weight == 0.0 && best.bare in 1..<new.bare }
+    }
+}
+
 /**
- * Séries validées qui battent la charge max ou le 1RM estimé, y compris ceux établis plus tôt dans la séance.
- * Un exercice sans historique n'a pas de record à battre.
+ * Séries validées, hors échauffement, qui battent la charge max, le 1RM estimé ou, sans charge, les reps ou la durée,
+ * y compris ceux établis plus tôt dans la séance. Un exercice sans historique n'a pas de record à battre.
  */
-fun findRecords(workout: WorkoutFull, records: List<Record>): Set<Long> {
+fun findRecords(workout: WorkoutFull, records: List<Record>): Map<Long, RecordKind> {
     val best = records.associateBy { it.exerciseId }.toMutableMap()
-    val result = mutableSetOf<Long>()
-    workout.sortedExercises.filter { it.exercise.effort == Effort.REPS }.forEach { e ->
-        // D'une poulie à l'autre, l'arrondi du poids affiché ne doit pas passer pour un record.
-        val margin = if (e.exercise.equipment == PULLEY) 1.01 else 1.0
-        e.workSets.forEach { s ->
+    val result = mutableMapOf<Long, RecordKind>()
+    workout.sortedExercises.forEach { e ->
+        e.workSets.filter { (it.reps ?: 0) > 0 }.forEach { s ->
             val record = best[e.exercise.id] ?: return@forEach
-            val weight = e.load(s)
-            val reps = s.reps ?: 0
-            if (reps <= 0) return@forEach
-            val oneRm = oneRepMax(weight, reps)
-            if (weight > record.weight * margin + 1e-6 || oneRm > record.oneRm * margin + 1e-6) {
-                result += s.id
-                best[e.exercise.id] = record.copy(weight = maxOf(weight, record.weight), oneRm = maxOf(oneRm, record.oneRm))
+            val new = e.toRecord(s)
+            e.exercise.recordKind(new, record)?.let {
+                result[s.id] = it
+                best[e.exercise.id] = record.max(new)
             }
         }
     }
     return result
 }
 
-/** Records de tout l'historique, donné du plus ancien au plus récent : ids des séries concernées, par séance. */
-fun allRecords(workouts: List<WorkoutFull>): Map<Long, Set<Long>> {
+/** Records de tout l'historique, donné du plus ancien au plus récent : séries concernées, par séance. */
+fun allRecords(workouts: List<WorkoutFull>): Map<Long, Map<Long, RecordKind>> {
     val best = mutableMapOf<Long, Record>()
     return workouts.associate { w ->
         val found = findRecords(w, best.values.toList())
-        w.exercises.filter { it.exercise.effort == Effort.REPS }.forEach { e ->
-            e.workSets.filter { e.load(it) > 0 && (it.reps ?: 0) > 0 }.forEach { s ->
-                val new = Record(e.exercise.id, e.load(s), oneRepMax(e.load(s), s.reps ?: 0))
-                best.merge(new.exerciseId, new) { a, b -> Record(a.exerciseId, maxOf(a.weight, b.weight), maxOf(a.oneRm, b.oneRm)) }
-            }
+        w.exercises.forEach { e ->
+            e.workSets.filter { (it.reps ?: 0) > 0 }.forEach { s -> best.merge(e.exercise.id, e.toRecord(s), Record::max) }
         }
         w.workout.id to found
     }
@@ -85,7 +100,7 @@ data class ExerciseSession(val workoutId: Long, val startedAt: Long, val sets: L
 fun List<LoggedSet>.toSessions() =
     groupBy { it.workoutId }.map { (id, sets) -> ExerciseSession(id, sets.first().startedAt, sets) }
 
-private fun monday(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+internal fun monday(date: LocalDate) = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 data class Week(val monday: LocalDate, val workouts: Int, val volume: Double, val durationMs: Long, val sets: Int)
 

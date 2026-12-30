@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** Maintient l'app en vie pendant la séance et affiche la notification permanente. S'arrête avec la séance. */
+/** Maintient l'app en vie pendant la séance ou un repos, et affiche la notification permanente. S'arrête de lui-même. */
 class WorkoutService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
@@ -25,8 +25,9 @@ class WorkoutService : LifecycleService() {
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
         )
         lifecycleScope.launch {
-            combine(app.repository.active, app.rest.state) { active, rest -> active to rest }.collectLatest { (active, rest) ->
-                if (active == null) {
+            combine(app.repository.active, app.rest.state, app.sound.playing, ::Triple).collectLatest { (active, rest, playing) ->
+                // Sans séance, il ne sert qu'à tester la sonnerie.
+                if (active == null && rest == null && !playing) {
                     ServiceCompat.stopForeground(this@WorkoutService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
@@ -44,10 +45,22 @@ class WorkoutService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Relancé par Android, sans intent, il n'a pas le droit de jouer un son.
+        if (intent != null) running = true
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
+        /** Lancé depuis l'app ouverte, et toujours là. */
+        @Volatile
+        var running = false
+            private set
+
         /** À appeler quand l'app est au premier plan. */
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, WorkoutService::class.java))
     }

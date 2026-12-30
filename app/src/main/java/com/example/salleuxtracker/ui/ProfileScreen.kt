@@ -20,10 +20,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,21 +45,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.salleuxtracker.R
+import com.example.salleuxtracker.backup.BackupFile
 import com.example.salleuxtracker.backup.BackupManager
+import com.example.salleuxtracker.backup.CopyKind
 import com.example.salleuxtracker.rest.Notifications
+import com.example.salleuxtracker.rest.WorkoutService
 import com.example.salleuxtracker.ui.theme.Accent
 import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen(vm: GymViewModel) {
     val history by vm.history.collectAsStateWithLifecycle()
+    BackupPicker(vm.backup, history.isNotEmpty())
     Screen("Profil") { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
@@ -63,9 +73,9 @@ fun ProfileScreen(vm: GymViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { NameCard(vm) }
-            item { BackupCard(vm.backup, history.isNotEmpty()) }
-            item { DataCard(vm, history.size) }
-            item { TimerSettingsCard(vm) }
+            item { BackupCard(vm.backup) }
+            item { SoundCard(vm) }
+            item { TimerSettingsCard() }
             item {
                 val context = LocalContext.current
                 Text(
@@ -76,6 +86,7 @@ fun ProfileScreen(vm: GymViewModel) {
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
             }
+            item { DataCard(vm, history.size) }
         }
     }
 }
@@ -98,11 +109,10 @@ private fun NameCard(vm: GymViewModel) {
 }
 
 @Composable
-private fun BackupCard(backup: BackupManager, hasLocalData: Boolean) {
+private fun BackupCard(backup: BackupManager) {
     val state by backup.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var confirmRestore by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Le lanceur peut avoir à rouvrir un second écran de consentement.
     var reopen: (PendingIntent) -> Unit = {}
@@ -113,25 +123,23 @@ private fun BackupCard(backup: BackupManager, hasLocalData: Boolean) {
 
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(R.drawable.ic_cloud)
+            GoogleBadge()
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Sauvegarde Google Sheets", style = MaterialTheme.typography.titleMedium)
+                Text("Sauvegarde Google Drive", style = MaterialTheme.typography.titleMedium)
                 Text(
                     when {
                         state.busy -> "En cours…"
-                        !state.connected -> "Copie tes séances et routines dans un tableur de ton Drive, une fois par jour au plus."
+                        !state.connected -> "Un dossier sur ton Drive : une copie rafraîchie chaque semaine, et deux archives espacées de deux semaines."
                         state.lastSync == 0L -> "Connecté"
-                        else -> "Dernière copie : ${formatDate(state.lastSync, "d MMM, HH:mm")}"
+                        else -> "Copie de la semaine : ${formatDate(state.lastSync, "d MMM, HH:mm")}\nDernière archive : ${formatDate(state.lastArchive, "d MMM")}"
                     },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val sheetId = state.sheetId
-            if (sheetId != null) {
+            if (state.connected) {
                 MenuButton(
                     "Options de sauvegarde",
                     listOf(
-                        "Restaurer depuis le fichier" to { confirmRestore = sheetId },
                         "Se reconnecter à Google" to { scope.launch { backup.connect()?.let { reopen(it) } }; Unit },
                         "Déconnecter" to { backup.disconnect() },
                     ),
@@ -141,81 +149,163 @@ private fun BackupCard(backup: BackupManager, hasLocalData: Boolean) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
         state.error?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val sheetId = state.sheetId
-            if (sheetId == null) {
+            if (!state.connected) {
                 GoogleButton(Modifier.weight(1f), enabled = !state.busy) {
                     scope.launch { backup.connect()?.let { reopen(it) } }
                 }
             } else {
-                SoftButton("Ouvrir") { context.startActivity(Intent(Intent.ACTION_VIEW, BackupManager.url(sheetId).toUri())) }
+                state.folderId?.let { id -> SoftButton("Ouvrir") { context.startActivity(Intent(Intent.ACTION_VIEW, BackupManager.url(id).toUri())) } }
                 PrimaryButton("Sauvegarder", Modifier.weight(1f), enabled = !state.busy) { scope.launch { backup.syncNow() } }
             }
         }
     }
 
-    state.found?.takeIf { it != state.sheetId }?.let { id ->
+}
+
+/** Choix d'une sauvegarde : à la première connexion, ou pour revenir à d'anciennes semaines. */
+@Composable
+private fun BackupPicker(backup: BackupManager, hasLocalData: Boolean) {
+    val state by backup.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf<BackupFile?>(null) }
+    state.found?.let { files ->
         AlertDialog(
             onDismissRequest = backup::dismissFound,
-            title = { Text("Sauvegarde trouvée") },
+            title = { Text(if (state.connected) "Restaurer une sauvegarde" else "Sauvegardes trouvées") },
             text = {
-                Text(
-                    "Ton Drive contient déjà une sauvegarde Salleux tracker.\n\n« Restaurer » remplace les données de ce téléphone par le fichier." +
-                        "\n« Écraser » remplace le fichier par les données de ce téléphone.",
-                )
-            },
-            confirmButton = { TextButton({ if (hasLocalData) confirmRestore = id else scope.launch { backup.restore(id) } }) { Text("Restaurer") } },
-            dismissButton = {
-                Row {
-                    TextButton(backup::dismissFound) { Text("Annuler") }
-                    TextButton({ scope.launch { backup.replaceFound() } }) { Text("Écraser") }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Choisis celle qui remplacera les données de ce téléphone." +
+                            if (state.connected) "" else " Ou garde les données du téléphone : la copie de la semaine sera remplacée, les archives restent.",
+                        Modifier.padding(bottom = 8.dp),
+                    )
+                    files.forEach { file ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable(!state.busy, role = Role.Button) { if (hasLocalData) confirm = file else scope.launch { backup.restore(file) } }
+                                .padding(vertical = 12.dp),
+                        ) {
+                            Text(formatDate(file.savedAt, "d MMMM yyyy, HH:mm"), style = MaterialTheme.typography.titleSmall, color = Accent)
+                            Text(if (file.kind == CopyKind.WEEK) "Copie de la semaine" else "Archive", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    state.error?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error) }
                 }
             },
+            confirmButton = { if (!state.connected) TextButton({ scope.launch { backup.replaceFound() } }, enabled = !state.busy) { Text("Garder le téléphone") } },
+            dismissButton = { TextButton(backup::dismissFound) { Text("Annuler") } },
         )
     }
-    confirmRestore?.let { id ->
+    confirm?.let { file ->
         ConfirmDialog(
-            "Remplacer les données du téléphone ?", "Les séances et routines qui ne sont pas dans le fichier Google Sheets seront perdues.",
-            "Restaurer", { confirmRestore = null },
-        ) { scope.launch { backup.restore(id) } }
+            "Remplacer les données du téléphone ?",
+            "Tu reviens au ${formatDate(file.savedAt, "d MMMM yyyy").lowercase()}. Les séances et routines qui ne sont pas dans cette sauvegarde seront perdues.",
+            "Restaurer", { confirm = null },
+        ) { scope.launch { backup.restore(file) } }
     }
 }
 
-/** Importer depuis Hevy, ou repartir de zéro. */
+/** Revenir en arrière ou repartir de zéro : tout en bas, à l'écart des réglages courants. */
 @Composable
 private fun DataCard(vm: GymViewModel, workouts: Int) {
     val active by vm.active.collectAsStateWithLifecycle()
+    val state by vm.backup.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
-    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::openHevy) }
     val free = active == null
+    val red = MaterialTheme.colorScheme.error
+    AppCard {
+        Text("Mes données", style = MaterialTheme.typography.titleMedium)
+        ActionRow(R.drawable.ic_history, "Restaurer d'anciennes semaines", Modifier.padding(top = 8.dp), enabled = free && state.connected && !state.busy) {
+            scope.launch { vm.backup.browse() }
+        }
+        val hint = when {
+            !free -> "Termine la séance en cours pour restaurer ou supprimer tes données."
+            !state.connected -> "Connecte Google plus haut pour pouvoir restaurer."
+            state.busy -> "En cours…"
+            else -> null
+        }
+        hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = red) }
+        if (workouts > 0) ActionRow(R.drawable.ic_delete, "Supprimer toutes mes séances", enabled = free, color = red) { confirm = "history" }
+        ActionRow(R.drawable.ic_delete, "Tout effacer", enabled = free, color = red) { confirm = "all" }
+    }
+    val copy = " Seule une sauvegarde Google permettra de revenir en arrière, tant qu'elle n'a pas été remplacée par une plus récente."
+    when (confirm) {
+        "history" -> DeleteDialog(
+            "Supprimer tes $workouts séance(s) ?", "Tes routines et tes exercices sont conservés.$copy", "Supprimer", { confirm = null }, vm::clearHistory,
+        )
+        "all" -> DeleteDialog(
+            "Tout effacer ?", "Séances, routines, réglages de machine et exercices que tu as créés seront supprimés.$copy", "Tout effacer", { confirm = null }, vm::clearAll,
+        )
+    }
+}
+
+/** Il faut réécrire OUI : un appui de trop ne doit rien effacer. */
+@Composable
+private fun DeleteDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    val sure = typed.trim().equals("oui", ignoreCase = true)
+    val red = MaterialTheme.colorScheme.error
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, color = red) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(text)
+                OutlinedTextField(
+                    typed, { typed = it }, label = { Text("Écris OUI pour confirmer") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                )
+            }
+        },
+        confirmButton = { TextButton({ onDismiss(); onConfirm() }, enabled = sure) { Text(confirm, color = if (sure) red else red.copy(alpha = .4f)) } },
+        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+    )
+}
+
+/** Le son de fin de repos : celui du téléphone ou un fichier, et la lecture dans les écouteurs. */
+@Composable
+private fun SoundCard(vm: GymViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by vm.sound.settings.collectAsStateWithLifecycle()
+    val playing by vm.sound.playing.collectAsStateWithLifecycle()
+    val rest by vm.rest.state.collectAsStateWithLifecycle()
+    var failed by rememberSaveable { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { failed = !vm.sound.choose(uri) }
+    }
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(R.drawable.ic_history)
+            IconBadge(R.drawable.ic_music)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Mes données", style = MaterialTheme.typography.titleMedium)
+                Text("Son de fin de repos", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Dans Hevy : Profil, Paramètres, Exporter les entraînements. Puis choisis ce fichier ici.",
+                    settings.name ?: "Son de notification du téléphone", maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (settings.name != null) MenuButton("Options du son", listOf("Remettre le son du téléphone" to vm.sound::useDefault))
         }
-        // Certains gestionnaires de fichiers ne reconnaissent pas le type CSV.
-        ActionRow(R.drawable.ic_download, "Importer depuis Hevy", Modifier.padding(top = 8.dp)) { file.launch(arrayOf("*/*")) }
-        if (workouts > 0) {
-            ActionRow(R.drawable.ic_history, "Supprimer toutes mes séances", enabled = free) { confirm = "history" }
+        if (failed) Text(
+            "Ce fichier ne contient pas de son lisible, ou dépasse 30 Mo.", Modifier.padding(top = 10.dp),
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftButton("Choisir un fichier", Modifier.weight(1f)) { failed = false; picker.launch(arrayOf("audio/*", "application/ogg")) }
+            SoftButton(if (playing) "Arrêter" else "Écouter") { if (playing) vm.sound.stop() else vm.sound.preview() }
         }
-        ActionRow(R.drawable.ic_delete, "Tout effacer", enabled = free, color = MaterialTheme.colorScheme.error) { confirm = "all" }
-        if (!free) {
-            Text("Termine la séance en cours pour supprimer tes données.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SwitchRow(R.drawable.ic_headphones, "Dans les écouteurs", "Par-dessus ta musique, même en silencieux", settings.headphones, vm.sound::setHeadphones)
+        SoftButton(
+            if (rest == null) "Tester en vrai (10 s)" else "Verrouille le téléphone, ça va sonner…",
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            if (rest == null) {
+                vm.rest.start(10)
+                WorkoutService.start(context)
+            }
         }
-    }
-    val copy = " C'est définitif, et la prochaine copie Google Sheets sera vidée aussi."
-    when (confirm) {
-        "history" -> ConfirmDialog(
-            "Supprimer tes $workouts séance(s) ?", "Tes routines et tes exercices sont conservés.$copy", "Supprimer", { confirm = null },
-        ) { vm.clearHistory() }
-        "all" -> ConfirmDialog(
-            "Tout effacer ?", "Séances, routines, réglages de machine et exercices que tu as créés seront supprimés.$copy", "Tout effacer", { confirm = null },
-        ) { vm.clearAll() }
     }
 }
 
@@ -224,7 +314,7 @@ private fun batteryUnrestricted(context: Context) =
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun TimerSettingsCard(vm: GymViewModel) {
+private fun TimerSettingsCard() {
     val context = LocalContext.current
     var notifications by remember { mutableStateOf(Notifications.allowed(context)) }
     var battery by remember { mutableStateOf(batteryUnrestricted(context)) }
@@ -232,7 +322,6 @@ private fun TimerSettingsCard(vm: GymViewModel) {
         notifications = Notifications.allowed(context)
         battery = batteryUnrestricted(context)
     }
-    val rest by vm.rest.state.collectAsStateWithLifecycle()
     val app = "package:${context.packageName}".toUri()
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -257,10 +346,6 @@ private fun TimerSettingsCard(vm: GymViewModel) {
         ActionRow(R.drawable.ic_tune, "Réglages de l'app (Xiaomi : démarrage auto)") {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         }
-        SoftButton(
-            if (rest == null) "Tester la sonnerie (10 s)" else "Verrouille le téléphone, ça va sonner…",
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-        ) { if (rest == null) vm.rest.start(10) }
     }
 }
 
@@ -276,10 +361,10 @@ private fun ActionRow(
     AppIcon(R.drawable.ic_next, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Reflète une autorisation d'Android : seul l'écran du système, ouvert au toucher, peut la changer. */
+/** Pour une autorisation d'Android, [onClick] ne peut qu'ouvrir l'écran du système : [on] suit au retour. */
 @Composable
-private fun SwitchRow(@DrawableRes icon: Int, label: String, detail: String, on: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { onClick() }.padding(vertical = 10.dp),
+private fun SwitchRow(@DrawableRes icon: Int, label: String, detail: String, on: Boolean, onClick: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onClick).padding(vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     AppIcon(icon, null, Modifier.size(22.dp), Accent)

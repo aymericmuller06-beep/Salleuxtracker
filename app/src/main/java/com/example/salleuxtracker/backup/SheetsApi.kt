@@ -8,6 +8,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
 
 class HttpException(val code: Int, val body: String) : IOException("HTTP $code")
 
@@ -20,7 +21,9 @@ class GoogleTransport(private val token: String) : Transport {
     override fun request(method: String, url: String, body: String?): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.requestMethod = method
+            // HttpURLConnection ne garantit pas PATCH ; Google accepte cet équivalent.
+            connection.requestMethod = if (method == "PATCH") "POST" else method
+            if (method == "PATCH") connection.setRequestProperty("X-HTTP-Method-Override", method)
             connection.connectTimeout = 15_000
             connection.readTimeout = 60_000
             connection.setRequestProperty("Authorization", "Bearer $token")
@@ -47,18 +50,48 @@ class SheetsApi(private val http: Transport) {
 
     private fun encode(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    /** Id de la sauvegarde la plus récente de ce compte, même si le fichier a été renommé. */
-    suspend fun findBackup(): String? {
-        val query = encode("appProperties has { key='$MARKER' and value='1' } and trashed = false")
-        val files = call("GET", "$DRIVE?q=$query&orderBy=${encode("modifiedTime desc")}&pageSize=1&fields=files(id)").optJSONArray("files")
-        return files?.optJSONObject(0)?.getString("id")
+    private suspend fun find(marker: String, fields: String): List<JSONObject> {
+        val query = encode("appProperties has { key='$marker' and value='1' } and trashed = false")
+        val files = call("GET", "$DRIVE?q=$query&orderBy=${encode("modifiedTime desc")}&pageSize=100&fields=${encode("files($fields)")}").optJSONArray("files")
+        return List(files?.length() ?: 0) { files!!.getJSONObject(it) }
     }
 
-    suspend fun create(): String = call(
+    /** Dossier des sauvegardes, créé au besoin ; retrouvé même s'il a été renommé ou déplacé. */
+    suspend fun folder(): String = find(FOLDER, "id").firstOrNull()?.getString("id") ?: call(
         "POST", "$DRIVE?fields=id",
-        JSONObject().put("name", "Salleux tracker").put("mimeType", "application/vnd.google-apps.spreadsheet")
-            .put("appProperties", JSONObject().put(MARKER, "1")),
+        JSONObject().put("name", "Salleux tracker").put("mimeType", "application/vnd.google-apps.folder")
+            .put("appProperties", JSONObject().put(FOLDER, "1")),
     ).getString("id")
+
+    /** Toutes les sauvegardes de ce compte, même renommées ou déplacées. */
+    suspend fun backups(): List<BackupFile> = find(MARKER, "id,modifiedTime,appProperties").map { file ->
+        val properties = file.getJSONObject("appProperties")
+        val kind = properties.optString("kind")
+        if (kind.isEmpty()) BackupFile(file.getString("id"), CopyKind.WEEK, Instant.parse(file.getString("modifiedTime")).toEpochMilli(), legacy = true)
+        else BackupFile(file.getString("id"), CopyKind.valueOf(kind), properties.optString("savedAt").toLongOrNull() ?: 0)
+    }
+
+    suspend fun create(name: String, kind: CopyKind, folder: String): String = call(
+        "POST", "$DRIVE?fields=id",
+        JSONObject().put("name", name).put("mimeType", "application/vnd.google-apps.spreadsheet").put("parents", JSONArray().put(folder))
+            .put("appProperties", JSONObject().put(MARKER, "1").put("kind", kind.name)),
+    ).getString("id")
+
+    private suspend fun update(id: String, body: JSONObject, query: String = "") = call("PATCH", "$DRIVE/$id?fields=id$query", body)
+
+    /** Date une copie, une fois son contenu écrit. */
+    suspend fun stamp(id: String, savedAt: Long) { update(id, JSONObject().put("appProperties", JSONObject().put("savedAt", "$savedAt"))) }
+
+    /** Range dans le dossier un fichier d'avant les archives. */
+    suspend fun adopt(id: String, name: String, folder: String) {
+        val parents = call("GET", "$DRIVE/$id?fields=parents").optJSONArray("parents")
+        val old = List(parents?.length() ?: 0) { parents!!.getString(it) }.filter { it != folder }
+        val move = "&addParents=$folder" + if (old.isEmpty()) "" else "&removeParents=${encode(old.joinToString(","))}"
+        update(id, JSONObject().put("name", name).put("appProperties", JSONObject().put("kind", CopyKind.WEEK.name)), move)
+    }
+
+    /** Récupérable 30 jours dans la corbeille de Drive. */
+    suspend fun trash(id: String) { update(id, JSONObject().put("trashed", true)) }
 
     /** Id et titre des onglets présents. */
     private suspend fun tabs(sheetId: String): List<Pair<Int, String>> {
@@ -154,6 +187,7 @@ class SheetsApi(private val http: Transport) {
 
     companion object {
         const val MARKER = "salleuxBackup"
+        const val FOLDER = "salleuxFolder"
         private const val DRIVE = "https://www.googleapis.com/drive/v3/files"
         private const val SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
     }

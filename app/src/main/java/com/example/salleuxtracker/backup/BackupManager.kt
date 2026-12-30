@@ -36,20 +36,17 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class BackupState(
-    val sheetId: String? = null,
+    val connected: Boolean = false,
+    val folderId: String? = null,
+    /** Fichier de la copie de la semaine. */
+    val weekId: String? = null,
     val lastSync: Long = 0,
+    val lastArchive: Long = 0,
     val error: String? = null,
     val busy: Boolean = false,
-    /** Sauvegarde trouvée sur le compte, en attente du choix de l'utilisateur. */
-    val found: String? = null,
-) {
-    val connected get() = sheetId != null
-}
-
-private const val DAY_MS = 24 * 3600 * 1000L
-
-/** Attente avant la prochaine copie : un jour après la dernière, ou presque tout de suite si elle est plus ancienne. */
-internal fun backupDelay(lastSync: Long, now: Long): Long = (lastSync + DAY_MS - now).coerceIn(5_000, DAY_MS)
+    /** Sauvegardes à proposer à l'utilisateur, de la plus récente à la plus ancienne. */
+    val found: List<BackupFile>? = null,
+)
 
 class NeedsConsentException(val intent: PendingIntent) : Exception("Reconnecte ton compte Google.")
 
@@ -60,7 +57,7 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
 }
 
 /**
- * Copie de la base vers Google Sheets, à sens unique : le téléphone fait foi. Le fichier n'est relu
+ * Copies de la base dans un dossier Google Drive, à sens unique : le téléphone fait foi. Elles ne sont relues
  * que sur demande, pour restaurer.
  */
 class BackupManager(private val context: Context, private val repo: GymRepository) {
@@ -70,14 +67,22 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
     private val codec = SheetsCodec()
 
     private val _state = MutableStateFlow(
-        BackupState(prefs.getString("sheetId", null), prefs.getLong("lastSync", 0), prefs.getString("error", null)),
+        prefs.getString("sheetId", null).let { week ->
+            BackupState(
+                prefs.getBoolean("connected", week != null), prefs.getString("folderId", null), week,
+                prefs.getLong("lastSync", 0), prefs.getLong("lastArchive", 0), prefs.getString("error", null),
+            )
+        },
     )
     val state = _state.asStateFlow()
 
     private fun save(change: (BackupState) -> BackupState) {
         _state.update(change)
         val s = _state.value
-        prefs.edit { putString("sheetId", s.sheetId).putLong("lastSync", s.lastSync).putString("error", s.error) }
+        prefs.edit {
+            putBoolean("connected", s.connected).putString("folderId", s.folderId).putString("sheetId", s.weekId)
+                .putLong("lastSync", s.lastSync).putLong("lastArchive", s.lastArchive).putString("error", s.error)
+        }
     }
 
     private suspend fun token(): String {
@@ -107,10 +112,9 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
         guarded {
             try {
                 // Un appareil neuf ne doit jamais écraser une sauvegarde existante sans qu'on lui demande.
-                val found = withApi { it.findBackup() }
-                if (found != null) _state.update { it.copy(found = found) } else {
-                    val id = withApi { it.create() }
-                    save { it.copy(sheetId = id) }
+                val found = if (_state.value.connected) emptyList() else copies()
+                if (found.isNotEmpty()) _state.update { it.copy(found = found) } else {
+                    save { it.copy(connected = true) }
                     sync()
                 }
             } catch (e: NeedsConsentException) {
@@ -132,29 +136,44 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
 
     fun dismissFound() = _state.update { it.copy(found = null) }
 
-    suspend fun replaceFound() = guarded {
-        val id = _state.value.found ?: return@guarded
-        save { it.copy(sheetId = id, found = null) }
-        sync()
+    private suspend fun copies() = withApi { it.backups() }.filter { it.savedAt > 0 }.sortedByDescending { it.savedAt }
+
+    /** Liste les sauvegardes disponibles, pour en restaurer une. */
+    suspend fun browse() = guarded {
+        val found = copies()
+        check(found.isNotEmpty()) { "Aucune sauvegarde sur ton Drive." }
+        _state.update { it.copy(found = found) }
     }
 
-    suspend fun restore(sheetId: String) = guarded {
+    /** Garde les données du téléphone : la copie de la semaine est remplacée, les archives restent. */
+    suspend fun replaceFound() = guarded {
+        save { it.copy(connected = true, found = null) }
+        sync(force = true)
+    }
+
+    suspend fun restore(file: BackupFile) = guarded {
         lock.withLock {
-            val snapshot = codec.decode(withApi { it.read(sheetId) })
+            val snapshot = codec.decode(withApi { it.read(file.id) })
             if (snapshot.exercises.isEmpty()) throw BackupFormatException("Cette sauvegarde est vide.")
             repo.restore(snapshot)
-            save { it.copy(sheetId = sheetId, found = null, error = null) }
+            save { it.copy(connected = true, found = null, error = null) }
         }
     }
 
-    suspend fun syncNow() = guarded { sync() }
+    suspend fun syncNow() = guarded { sync(force = true) }
 
-    /** Lève une exception en cas d'échec. */
-    suspend fun sync() = lock.withLock {
-        val id = _state.value.sheetId ?: return@withLock
-        val data = codec.encode(repo.snapshot(repo.exercises.first()))
-        withApi { it.write(id, data) }
-        save { it.copy(lastSync = System.currentTimeMillis(), error = null) }
+    /** Rafraîchit les copies trop anciennes, ou au moins celle de la semaine si [force]. Lève une exception en cas d'échec. */
+    suspend fun sync(force: Boolean = false) = lock.withLock {
+        if (!_state.value.connected) return@withLock
+        val snapshot = repo.snapshot(repo.exercises.first())
+        // Un téléphone vide n'a rien à sauver, et ne doit pas chasser de vraies sauvegardes.
+        if (snapshot.workouts.isEmpty() && snapshot.routines.isEmpty()) {
+            check(!force) { "Rien à sauvegarder pour l'instant." }
+            return@withLock
+        }
+        val data = codec.encode(snapshot)
+        val copies = withApi { it.refresh(data, System.currentTimeMillis(), _state.value.weekId, force) }
+        save { it.copy(folderId = copies.folderId, weekId = copies.weekId, lastSync = copies.weekAt, lastArchive = copies.archiveAt, error = null) }
     }
 
     fun fail(e: Throwable) = save { it.copy(error = message(e)) }
@@ -164,14 +183,16 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
         save { BackupState() }
     }
 
-    /** Programme une sauvegarde, au plus une par jour ; attend le réseau si besoin et regroupe les changements d'ici là. */
+    /** À appeler quand l'app est utilisée : ne programme une copie que si l'une d'elles est trop ancienne ; attend le réseau si besoin. */
     fun requestSync() {
-        if (!_state.value.connected) return
+        val s = _state.value
+        val now = System.currentTimeMillis()
+        if (!s.connected || !(due(s.lastSync, WEEK_MS, now) || due(s.lastArchive, ARCHIVE_MS, now))) return
         WorkManager.getInstance(context).enqueueUniqueWork(
-            WORK, ExistingWorkPolicy.REPLACE,
+            WORK, ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<BackupWorker>()
                 .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
-                .setInitialDelay(backupDelay(_state.value.lastSync, System.currentTimeMillis()), TimeUnit.MILLISECONDS)
+                .setInitialDelay(5, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build(),
         )
@@ -192,7 +213,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
 
     private fun message(e: Throwable) = when {
         e is NeedsConsentException || e is BackupFormatException || e is IllegalStateException -> e.message
-        e is HttpException && e.code == 404 -> "Le fichier de sauvegarde est introuvable. Déconnecte puis reconnecte Google."
+        e is HttpException && e.code == 404 -> "Cette sauvegarde est introuvable sur ton Drive. Réessaie."
         e is HttpException && e.code == 403 -> "Google refuse l'accès. Vérifie que les API Drive et Sheets sont activées. (403)"
         e is HttpException -> "Google a renvoyé une erreur (${e.code})."
         e is ApiException && e.statusCode == CommonStatusCodes.CANCELED -> "Connexion annulée."
@@ -205,7 +226,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
 
     companion object {
         private const val WORK = "backup"
-        fun url(sheetId: String) = "https://docs.google.com/spreadsheets/d/$sheetId"
+        fun url(folderId: String) = "https://drive.google.com/drive/folders/$folderId"
     }
 }
 

@@ -50,7 +50,7 @@ import com.example.salleuxtracker.data.catalogByName
 import com.example.salleuxtracker.ui.theme.Background
 import com.example.salleuxtracker.ui.theme.CardColor
 import com.example.salleuxtracker.ui.theme.OnPrimary
-import com.example.salleuxtracker.ui.theme.muscleColor
+import com.example.salleuxtracker.ui.theme.exerciseColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,11 +61,17 @@ private val rendered = object : LruCache<String, ImageBitmap>(24 * 1024) {
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 / 1024 + 1
 }
 
-private fun render(context: Context, slug: String, px: Int): ImageBitmap {
-    val data = context.assets.open("exercises/$slug.txt").bufferedReader().use { it.readText().trim() }
+internal fun readArt(context: Context, slug: String) = context.assets.open("exercises/$slug.txt").bufferedReader().use { it.readText().trim() }
+
+/** Le tracé [data] d'un dessin, ajusté à un carré de [px] pixels. */
+internal fun artPath(data: String, px: Int): Path {
     val path = PathParser().parsePathString(data).toPath().asAndroidPath().apply { fillType = Path.FillType.EVEN_ODD }
     val bounds = RectF().also { path.computeBounds(it, true) }
     path.transform(Matrix().apply { setRectToRect(bounds, RectF(1f, 1f, px - 1f, px - 1f), Matrix.ScaleToFit.CENTER) })
+    return path
+}
+
+internal fun render(path: Path, px: Int): Bitmap {
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
     // Le léger contour garde le trait lisible en petit. En deux passes : FILL_AND_STROKE boucherait les vides du dessin.
     val outline = Paint(fill).apply {
@@ -77,7 +83,7 @@ private fun render(context: Context, slug: String, px: Int): ImageBitmap {
         drawPath(path, fill)
         drawPath(path, outline)
     }
-    return bitmap.asImageBitmap()
+    return bitmap
 }
 
 /** Null tant que le dessin n'est pas prêt, ou si l'exercice n'en a pas. */
@@ -88,26 +94,26 @@ private fun rememberArt(name: String, size: Dp): ImageBitmap? {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val key = "$slug/$px"
     return produceState(rendered.get(key), key) {
-        value = rendered.get(key) ?: withContext(Dispatchers.Default) { render(context, slug, px) }.also { rendered.put(key, it) }
+        value = rendered.get(key) ?: withContext(Dispatchers.Default) { render(artPath(readArt(context, slug), px), px).asImageBitmap() }.also { rendered.put(key, it) }
     }.value
 }
 
 @Composable
-private fun tint(muscle: String) = lerp(muscleColor(muscle), OnPrimary, .72f)
+private fun tint(exercise: Exercise) = lerp(exerciseColor(exercise), OnPrimary, .85f)
 
-/** Vignette d'un exercice, sur la couleur de son muscle. */
+/** Vignette d'un exercice, sur la couleur de son groupe musculaire. */
 @Composable
 fun ExerciseThumb(exercise: Exercise, modifier: Modifier = Modifier, size: Dp = 56.dp) {
-    val color = muscleColor(exercise.muscle)
+    val color = exerciseColor(exercise)
     val art = rememberArt(exercise.name, size - 8.dp)
     Box(
         modifier.size(size).clip(RoundedCornerShape(size / 4))
-            .background(Brush.linearGradient(listOf(lerp(CardColor, color, .5f), lerp(CardColor, color, .22f)))),
+            .background(Brush.linearGradient(listOf(lerp(CardColor, color, .85f), lerp(CardColor, color, .5f)))),
         contentAlignment = Alignment.Center,
     ) {
         when {
-            art != null -> Image(art, null, Modifier.size(size - 8.dp), colorFilter = ColorFilter.tint(tint(exercise.muscle)))
-            exercise.name !in catalogByName -> AppIcon(R.drawable.ic_fitness, null, Modifier.size(size / 2), tint(exercise.muscle))
+            art != null -> Image(art, null, Modifier.size(size - 8.dp), colorFilter = ColorFilter.tint(tint(exercise)))
+            exercise.name !in catalogByName -> AppIcon(R.drawable.ic_fitness, null, Modifier.size(size / 2), tint(exercise))
         }
     }
 }
@@ -124,15 +130,15 @@ fun ThumbStack(exercises: List<Exercise>, modifier: Modifier = Modifier, size: D
 
 @Composable
 fun ExerciseIllustration(exercise: Exercise, modifier: Modifier = Modifier) {
-    val color = muscleColor(exercise.muscle)
+    val color = exerciseColor(exercise)
     val art = rememberArt(exercise.name, 210.dp)
     Box(
         modifier.fillMaxWidth().height(240.dp).clip(MaterialTheme.shapes.large)
             .background(Brush.radialGradient(listOf(lerp(Background, color, .5f), lerp(Background, color, .14f)))),
         contentAlignment = Alignment.Center,
     ) {
-        if (art != null) Image(art, "Illustration : ${exercise.name}", Modifier.size(210.dp), colorFilter = ColorFilter.tint(tint(exercise.muscle)))
-        else if (exercise.name !in catalogByName) AppIcon(R.drawable.ic_fitness, null, Modifier.size(96.dp), tint(exercise.muscle))
+        if (art != null) Image(art, "Illustration : ${exercise.name}", Modifier.size(210.dp), colorFilter = ColorFilter.tint(tint(exercise)))
+        else if (exercise.name !in catalogByName) AppIcon(R.drawable.ic_fitness, null, Modifier.size(96.dp), tint(exercise))
     }
 }
 

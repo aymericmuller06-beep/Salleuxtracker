@@ -68,11 +68,11 @@ import com.example.salleuxtracker.ui.theme.OnPrimary
 import com.example.salleuxtracker.ui.theme.Primary
 import com.example.salleuxtracker.ui.theme.PrimaryDark
 import com.example.salleuxtracker.ui.theme.PrimaryDeep
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Halo vert en haut de l'écran, derrière un Scaffold transparent. */
 @Composable
@@ -199,6 +199,12 @@ fun GoogleButton(modifier: Modifier = Modifier, enabled: Boolean = true, onClick
 fun IconBadge(@DrawableRes icon: Int) = Box(
     Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(PrimaryDark), contentAlignment = Alignment.Center,
 ) { AppIcon(icon, null, tint = Accent) }
+
+/** Logo Google, sur le fond clair que demande sa charte. */
+@Composable
+fun GoogleBadge() = Box(
+    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.google_background)), contentAlignment = Alignment.Center,
+) { Image(painterResource(R.drawable.ic_google), null, Modifier.size(24.dp)) }
 
 @Composable
 fun Pill(text: String) = Text(

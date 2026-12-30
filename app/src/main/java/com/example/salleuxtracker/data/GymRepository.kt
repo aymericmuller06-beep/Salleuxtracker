@@ -5,13 +5,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 const val DEFAULT_REST_SECONDS = 90
+const val FREE_WORKOUT = "Séance libre"
 
 data class ActiveWorkout(
     val full: WorkoutFull,
     /** Dernières séries réalisées, par id d'exercice, converties en poids affichés sur la poulie du jour. */
     val previous: Map<Long, List<WorkoutSet>> = emptyMap(),
-    /** Ids des séries qui battent un record. */
-    val prs: Set<Long> = emptySet(),
+    /** Séries qui battent un record, par id. */
+    val prs: Map<Long, RecordKind> = emptyMap(),
 )
 
 class GymRepository(private val db: AppDatabase) {
@@ -33,7 +34,7 @@ class GymRepository(private val db: AppDatabase) {
     }
 
     /** Séance terminée, ouverte pour modification. */
-    fun finished(id: Long): Flow<ActiveWorkout?> = dao.workoutFlow(id).map { it?.let { w -> ActiveWorkout(w) } }
+    fun finished(id: Long): Flow<ActiveWorkout?> = dao.workoutFlow(id).map { it?.let { w -> ActiveWorkout(w, prs = findRecords(w, dao.records(w.workout.startedAt))) } }
 
     fun loggedSets(exerciseId: Long) = dao.loggedSets(exerciseId)
     suspend fun createExercise(name: String, muscle: String, equipment: String) =
@@ -88,7 +89,7 @@ class GymRepository(private val db: AppDatabase) {
     /** Démarre une séance ; sans effet si une autre est déjà en cours. */
     suspend fun startWorkout(routineId: Long?, now: Long = System.currentTimeMillis()): Long {
         val routine = routineId?.let { dao.routine(it) }
-        return start(routine?.routine?.name ?: "Séance libre", routineId, routine?.sortedItems.orEmpty().map { it.toDraft() }, now)
+        return start(routine?.routine?.name ?: FREE_WORKOUT, routineId, routine?.sortedItems.orEmpty().map { it.toDraft() }, now)
     }
 
     /** Relance une séance passée avec les mêmes exercices et charges. */
@@ -173,7 +174,7 @@ class GymRepository(private val db: AppDatabase) {
         dao.stopTimers(id, now)
         val full = dao.workout(id) ?: return@withTransaction
         if (updateRoutine) updateRoutineLoads(full)
-        dao.markRecords(id, findRecords(full, dao.records(full.workout.startedAt)).toList())
+        dao.markRecords(id, findRecords(full, dao.records(full.workout.startedAt)).keys.toList())
         cleanWorkout(id)
         dao.markFinished(id, now)
     }
@@ -182,6 +183,12 @@ class GymRepository(private val db: AppDatabase) {
     suspend fun cleanWorkout(id: Long) = db.withTransaction {
         dao.deleteUndoneSets(id)
         dao.deleteEmptyExercises(id)
+    }
+
+    /** Fin de modification d'une séance passée : ses records et ceux d'après ont pu changer. */
+    suspend fun closeEdit(id: Long) = db.withTransaction {
+        cleanWorkout(id)
+        refreshRecords()
     }
 
     /** Reporte dans la routine les charges réalisées, sans toucher à sa structure. */
@@ -202,11 +209,11 @@ class GymRepository(private val db: AppDatabase) {
     }
 
     /** Recalcule les records : retirer ou insérer une séance passée change ceux d'après. */
-    private suspend fun refreshRecords() {
+    suspend fun refreshRecords() = db.withTransaction {
         val workouts = dao.allFinished()
         val records = allRecords(workouts)
         workouts.forEach { w ->
-            val ids = records.getValue(w.workout.id)
+            val ids = records.getValue(w.workout.id).keys
             if (ids != w.exercises.flatMap { it.sets }.filter { it.pr }.map { it.id }.toSet()) dao.markRecords(w.workout.id, ids.toList())
         }
     }

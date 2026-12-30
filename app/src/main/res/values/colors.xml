@@ -31,34 +31,33 @@
     <color name="accent">#FF9CC25A</color>
     <color name="on_accent">#FF1A2210</color>
     <color name="gold">#FFD2A66E</color>
+    <!-- Records : couronne, et ligne en surbrillance (en transparence) -->
+    <color name="record">#FFFFD23F</color>
     <color name="error">#FFE58A86</color>
 
     <!-- Logo, icône et notifications -->
     <color name="logo">#FFFFFFFF</color>
     <color name="icon_start">#FF1B322F</color>
     <color name="icon_end">#FF3D6A41</color>
+    <!-- Fond de l'écran d'ouverture -->
+    <color name="opening">#FF2F5232</color>
     <color name="notification">#FF8AB046</color>
 
     <!-- Silhouette des muscles travaillés : body_low (peu) va jusqu'à accent (beaucoup) -->
     <color name="body">#FF34333A</color>
     <color name="body_idle">#FF55534F</color>
     <color name="body_low">#FF2F5232</color>
+    <!-- Séries où le muscle ne fait qu'aider -->
+    <color name="support">#FF56713A</color>
 
-    <!-- Vignettes d'exercices, une couleur par muscle -->
-    <color name="muscle_pectoraux">#FFAC4949</color>
-    <color name="muscle_dos">#FF819445</color>
-    <color name="muscle_epaules">#FFAD885A</color>
-    <color name="muscle_biceps">#FF7F4756</color>
-    <color name="muscle_triceps">#FFB57A7E</color>
-    <color name="muscle_quadriceps">#FF2F5232</color>
-    <color name="muscle_ischios">#FF8B8B54</color>
-    <color name="muscle_fessiers">#FF9C4E3B</color>
-    <color name="muscle_avant_bras">#FF856D57</color>
-    <color name="muscle_adducteurs">#FF562C37</color>
-    <color name="muscle_cardio">#FF742231</color>
-    <color name="muscle_etirements">#FF9FAF6A</color>
-    <color name="muscle_mollets">#FF6A4E3E</color>
-    <color name="muscle_abdos">#FF546221</color>
+    <!-- Vignettes d'exercices, une couleur par groupe musculaire -->
+    <color name="group_chest">#FFD2433F</color>
+    <color name="group_back">#FF6FA03A</color>
+    <color name="group_arms">#FF8C5CC8</color>
+    <color name="group_legs">#FF3B7FCB</color>
+    <color name="group_abs">#FF25A297</color>
+    <color name="group_cardio">#FFD2519A</color>
+    <color name="group_warm_up">#FFE58F2A</color>
 
     <!-- Bouton Google : imposé par sa charte, à ne pas changer -->
     <color name="google_background">#FFFFFFFF</color>

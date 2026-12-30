@@ -9,32 +9,62 @@ import kotlin.math.pow
 
 private fun WorkoutFull.date(zone: ZoneId): LocalDate = Instant.ofEpochMilli(workout.startedAt).atZone(zone).toLocalDate()
 
-/** Période glissante qui finit aujourd'hui, découpée en [bars] tranches de [days] jours. */
-enum class Period(val label: String, val bars: Int, val days: Int) {
-    WEEK("7 jours", 7, 1), MONTH("30 jours", 10, 3), QUARTER("3 mois", 13, 7), YEAR("1 an", 13, 28);
-
-    val span get() = bars * days
-}
+enum class Span(val label: String) { WEEK("Semaine"), MONTH("Mois"), ALL("Tout") }
 
 data class Slice(val from: LocalDate, val to: LocalDate, val workouts: List<WorkoutFull>)
 
-/** Tranches de la période, de la plus ancienne à la plus récente. */
-fun slices(history: List<WorkoutFull>, period: Period, today: LocalDate, zone: ZoneId): List<Slice> {
-    val start = today.minusDays(period.span - 1L)
-    val byIndex = history.groupBy { Math.floorDiv(ChronoUnit.DAYS.between(start, it.date(zone)), period.days.toLong()).toInt() }
-    return List(period.bars) { i ->
-        val from = start.plusDays(i * period.days.toLong())
-        Slice(from, from.plusDays(period.days - 1L), byIndex[i].orEmpty())
+/**
+ * Barres du graphique, dans l'ordre : les jours de la semaine ou du mois en cours, ou tout l'historique, par semaine
+ * sur les six premiers mois puis par mois.
+ */
+fun slices(history: List<WorkoutFull>, span: Span, today: LocalDate, zone: ZoneId): List<Slice> {
+    val first = history.minOfOrNull { it.date(zone) }?.coerceAtMost(today) ?: today
+    val byWeek = ChronoUnit.WEEKS.between(monday(first), monday(today)) < 26
+    val (start, end) = when (span) {
+        Span.WEEK -> monday(today) to monday(today).plusDays(6)
+        Span.MONTH -> today.withDayOfMonth(1) to today.withDayOfMonth(today.lengthOfMonth())
+        Span.ALL -> (if (byWeek) monday(first) else first.withDayOfMonth(1)) to today
+    }
+    fun next(day: LocalDate) = if (span != Span.ALL) day.plusDays(1) else if (byWeek) day.plusWeeks(1) else day.plusMonths(1)
+    val dated = history.map { it.date(zone) to it }
+    return generateSequence(start, ::next).takeWhile { it <= end }.map { from ->
+        val to = next(from).minusDays(1)
+        Slice(from, to, dated.filter { it.first in from..to }.map { it.second })
+    }.toList()
+}
+
+/** La semaine ou le mois d'avant, arrêté au même jour : une période entamée ne se compare pas à une période entière. */
+fun previousSpan(history: List<WorkoutFull>, span: Span, today: LocalDate, zone: ZoneId): List<WorkoutFull> {
+    val range = when (span) {
+        Span.WEEK -> monday(today).minusWeeks(1)..today.minusWeeks(1)
+        Span.MONTH -> today.withDayOfMonth(1).minusMonths(1)..today.minusMonths(1)
+        Span.ALL -> return emptyList()
+    }
+    return history.filter { it.date(zone) in range }
+}
+
+/**
+ * Indice de travail : durée, reps et volume à parts égales, chacun rapporté à la séance habituelle (médiane) de
+ * l'utilisateur. Une séance habituelle vaut donc 100, et les séances s'additionnent.
+ */
+class WorkIndex(history: List<WorkoutFull>) {
+    private val metrics = listOf(Metric.DURATION, Metric.REPS, Metric.VOLUME)
+    private val usual = metrics.associateWith { m ->
+        history.map { m.of(listOf(it)) }.filter { it > 0 }.sorted().let { it.getOrNull(it.size / 2) }
+    }
+
+    // Un chrono oublié ou une saisie erronée ne pèse pas plus de trois séances.
+    fun of(workouts: List<WorkoutFull>): Double = workouts.sumOf { w ->
+        metrics.sumOf { m -> usual[m]?.let { (m.of(listOf(w)) / it).coerceAtMost(3.0) } ?: 0.0 } / metrics.size * 100
     }
 }
 
-enum class Metric(val label: String) {
-    VOLUME("Volume"), DURATION("Durée"), SETS("Séries"), REPS("Reps");
+enum class Metric {
+    VOLUME, DURATION, REPS;
 
     fun of(workouts: List<WorkoutFull>): Double = when (this) {
         VOLUME -> workouts.sumOf { it.volume }
         DURATION -> workouts.sumOf { it.durationMs }.toDouble()
-        SETS -> workouts.sumOf { w -> w.exercises.sumOf { it.workSets.size } }.toDouble()
         REPS -> workouts.sumOf { w -> w.exercises.filter { it.exercise.effort == Effort.REPS }.sumOf { e -> e.workSets.sumOf { it.reps ?: 0 } } }.toDouble()
     }
 }
@@ -72,25 +102,53 @@ fun secondaryMuscles(exercise: Exercise): List<String> {
     }
 }
 
-/** Séries par muscle, du plus au moins travaillé ; un muscle secondaire compte pour une demi-série. */
-fun muscleLoad(workouts: List<WorkoutFull>): List<Pair<String, Double>> {
-    val load = mutableMapOf<String, Double>()
-    workouts.flatMap { it.exercises }.filter { it.exercise.muscle != CARDIO && it.exercise.muscle != STRETCH }.forEach { e ->
-        val sets = e.workSets.size.toDouble()
-        load.merge(e.exercise.muscle, sets, Double::plus)
-        secondaryMuscles(e.exercise).forEach { load.merge(it, sets / 2, Double::plus) }
-    }
-    return load.toList().filter { it.second > 0 }.sortedByDescending { it.second }
+/** Séries où le muscle est visé ([direct]) et où il ne fait qu'aider ([support], comptées pour moitié). */
+data class MuscleSets(val muscle: String, val direct: Double, val support: Double) {
+    val total get() = direct + support
 }
 
-/** Progression du 1RM estimé (kilos réels) sur un exercice, séance après séance. */
-data class Lift(val exercise: Exercise, val points: List<Double>)
+/** Séries par muscle, du plus au moins travaillé, pour des exercices et leur nombre de séries hors échauffement. */
+fun musclesOf(work: List<Pair<Exercise, Int>>): List<MuscleSets> {
+    val direct = mutableMapOf<String, Double>()
+    val support = mutableMapOf<String, Double>()
+    work.filter { (e, _) -> e.muscle != CARDIO && e.muscle != STRETCH }.forEach { (e, sets) ->
+        direct.merge(e.muscle, sets.toDouble(), Double::plus)
+        secondaryMuscles(e).forEach { support.merge(it, sets / 2.0, Double::plus) }
+    }
+    return (direct.keys + support.keys).map { MuscleSets(it, direct[it] ?: 0.0, support[it] ?: 0.0) }.filter { it.total > 0 }.sortedByDescending { it.total }
+}
 
-/** Les exercices chargés les plus pratiqués, avec au moins deux séances. [history] va du plus récent au plus ancien. */
-fun topLifts(history: List<WorkoutFull>, count: Int = 3): List<Lift> =
-    history.asReversed().flatMap { it.exercises }.filter { it.exercise.effort == Effort.REPS }.groupBy { it.exercise.id }.values
-        .map { list -> Lift(list.first().exercise, list.map { e -> e.workSets.maxOfOrNull { oneRepMax(e.load(it), it.reps ?: 0) } ?: 0.0 }.filter { it > 0 }) }
-        .filter { it.points.size >= 2 }.sortedByDescending { it.points.size }.take(count)
+fun muscleSets(workouts: List<WorkoutFull>) = musclesOf(workouts.flatMap { it.exercises }.map { it.exercise to it.workSets.size })
+
+/** Ce que prévoit une routine. */
+fun muscleSets(routine: RoutineFull) = musclesOf(routine.items.map { e -> e.exercise to e.sets.count { it.type != SetType.WARMUP } })
+
+fun muscleLoad(workouts: List<WorkoutFull>): List<Pair<String, Double>> = muscleSets(workouts).map { it.muscle to it.total }
+
+private const val RECENT_DAYS = 28L
+
+/** Séances des quatre dernières semaines. */
+fun recentWorkouts(history: List<WorkoutFull>, today: LocalDate, zone: ZoneId): List<WorkoutFull> =
+    history.filter { it.date(zone) in today.minusDays(RECENT_DAYS - 1)..today }
+
+/** Semaines sur lesquelles faire une moyenne : quatre, ou moins si la première séance est plus récente. [history] non vide. */
+fun recentWeeks(history: List<WorkoutFull>, today: LocalDate, zone: ZoneId): Double =
+    (ChronoUnit.DAYS.between(history.minOf { it.date(zone) }, today) + 1).coerceIn(7, RECENT_DAYS) / 7.0
+
+/** Séances d'une routine, de la plus ancienne à la plus récente ; une séance sans routine (importée) est reconnue à son nom. */
+fun routineWorkouts(history: List<WorkoutFull>, routine: Routine): List<WorkoutFull> = history.filter {
+    it.workout.routineId == routine.id || (it.workout.routineId == null && it.workout.name.trim().equals(routine.name.trim(), ignoreCase = true))
+}.sortedBy { it.workout.startedAt }
+
+/** Dernière séance et la précédente du même genre : même routine, ou même nom. [history] va du plus récent au plus ancien. */
+fun lastComparison(history: List<WorkoutFull>): Pair<WorkoutFull, WorkoutFull>? {
+    val last = history.firstOrNull() ?: return null
+    val same = history.drop(1).firstOrNull {
+        if (last.workout.routineId != null) it.workout.routineId == last.workout.routineId
+        else last.workout.name != FREE_WORKOUT && it.workout.name == last.workout.name
+    }
+    return same?.let { last to it }
+}
 
 data class RecentRecord(val exercise: Exercise, val weight: Double, val reps: Int, val at: Long)
 
@@ -98,7 +156,7 @@ data class RecentRecord(val exercise: Exercise, val weight: Double, val reps: In
 fun recentRecords(history: List<WorkoutFull>, count: Int = 5): List<RecentRecord> =
     history.asSequence().flatMap { w ->
         w.sortedExercises.mapNotNull { e ->
-            e.workSets.filter { it.pr }.maxByOrNull { oneRepMax(e.load(it), it.reps ?: 0) }
+            e.workSets.filter { it.pr }.maxWithOrNull(compareBy({ oneRepMax(e.load(it), it.reps ?: 0) }, { it.reps ?: 0 }))
                 ?.let { RecentRecord(e.exercise, e.load(it), it.reps ?: 0, w.workout.startedAt) }
         }
     }.take(count).toList()

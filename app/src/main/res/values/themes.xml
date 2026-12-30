@@ -3,6 +3,6 @@
 
     <style name="Theme.SalleuxTracker" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
-        <item name="android:windowSplashScreenBackground">@color/background</item>
+        <item name="android:windowSplashScreenBackground">@color/opening</item>
     </style>
 </resources>

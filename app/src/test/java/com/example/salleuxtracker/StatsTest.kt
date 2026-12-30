@@ -48,16 +48,24 @@ class StatsTest {
             curl to listOf(set(0, 30.0, 10, id = 6)),
         )
         // 105 kg bat la charge max ; 90×20 bat le 1RM estimé (150 contre 122,5).
-        assertEquals(setOf(3L, 5L), findRecords(w, listOf(Record(bench.id, 100.0, 120.0))))
+        assertEquals(mapOf(3L to RecordKind.WEIGHT, 5L to RecordKind.REPS), findRecords(w, listOf(Record(bench.id, 100.0, 120.0))))
     }
 
-    @Test fun timedExercisesHaveNoVolumeNorRecords() {
+    @Test fun timedExercisesHaveNoVolumeButATimeRecord() {
         val plank = Exercise(9, "Planche", "Abdos", "Poids du corps")
         val w = workout(1, 0, plank to listOf(set(0, 10.0, 60, id = 1)), bench to listOf(set(0, 50.0, 10, id = 2)))
         assertEquals(500.0, w.volume, 0.0)
-        assertEquals(emptySet<Long>(), findRecords(w, listOf(Record(plank.id, 5.0, 5.0))))
+        assertEquals(mapOf(1L to RecordKind.REPS), findRecords(w, listOf(Record(plank.id, 5.0, 5.0, longest = 59))))
+        assertEquals("pas plus long", emptyMap<Long, RecordKind>(), findRecords(w, listOf(Record(plank.id, 5.0, 5.0, longest = 60))))
         assertEquals("60 s", formatSet(null, 60, plank.effort))
         assertEquals("50 kg × 10", formatSet(50.0, 10, bench.effort))
+    }
+
+    @Test fun bodyweightRecords() {
+        val pull = Exercise(8, "Tractions", "Dos", "Poids du corps")
+        val w = workout(1, 0, pull to listOf(set(0, null, 20, SetType.WARMUP, id = 1), set(1, null, 12, id = 2), set(2, 0.0, 12, id = 3), set(3, 5.0, 6, id = 4), set(4, null, 15, id = 5)))
+        assertEquals(mapOf(2L to RecordKind.REPS, 4L to RecordKind.WEIGHT), findRecords(w, listOf(Record(pull.id, 0.0, 0.0, bare = 10, longest = 10))))
+        assertEquals("première fois", emptyMap<Long, RecordKind>(), findRecords(w, emptyList()))
     }
 
     @Test fun weeklyTotalsAndStreak() {

@@ -20,6 +20,10 @@ import com.example.salleuxtracker.data.Suggestion
 import com.example.salleuxtracker.data.matchHevy
 import com.example.salleuxtracker.data.newExercise
 import com.example.salleuxtracker.data.parseHevy
+import java.io.IOException
+import java.text.Collator
+import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,22 +31,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.text.Collator
-import java.time.ZoneId
-import java.util.Locale
 
 class GymViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as SalleuxApp
     private val repo = app.repository
     val rest = app.rest
+    val sound = app.sound
     val backup = app.backup
 
     // Les écritures passent une par une, dans l'ordre des actions, et survivent à la fermeture de l'écran.
@@ -76,13 +79,25 @@ class GymViewModel(application: Application) : AndroidViewModel(application) {
     val exercises = repo.exercises.map { list ->
         val collator = Collator.getInstance(Locale.FRENCH)
         list.sortedWith { a, b -> collator.compare(a.name, b.name) }
-    }.state(emptyList())
-    val routines = repo.routines.state(emptyList())
-    val history = repo.history.state(emptyList())
-    val active = repo.active.state(null)
+    }.flowOn(Dispatchers.Default).state(emptyList())
 
-    /** Faux tant que la base n'a pas été lue : évite d'afficher « Aucune routine » au lancement. */
-    val ready = combine(repo.routines, repo.history, repo.active) { _, _, _ -> true }.state(false)
+    /** Ce qui a déjà été lu dans la base, parmi les trois listes suivantes. */
+    private val loaded = MutableStateFlow(emptySet<String>())
+    private fun <T> Flow<T>.marked(name: String) = onEach { loaded.update { it + name } }
+    val routines = repo.routines.marked("routines").state(emptyList())
+    val history = repo.history.marked("history").state(emptyList())
+    val active = repo.active.marked("active").state(null)
+
+    /** Faux tant que la base n'a pas été lue : évite d'afficher « Aucune routine » au lancement. Passe par les listes partagées, pour ne lire la base qu'une fois. */
+    val ready = combine(routines, history, active, loaded) { _, _, _, done -> done.size == 3 }.state(false)
+
+    init {
+        // Les records de reps et de durée n'existaient pas : les séances déjà faites sont recalculées une fois.
+        if (!prefs.getBoolean("allRecords", false)) write {
+            refreshRecords()
+            prefs.edit { putBoolean("allRecords", true) }
+        }
+    }
 
     fun finished(id: Long) = repo.finished(id)
     fun loggedSets(exerciseId: Long) = repo.loggedSets(exerciseId)
@@ -114,7 +129,7 @@ class GymViewModel(application: Application) : AndroidViewModel(application) {
             onDone()
         }
     }
-    fun closeEdit(id: Long) = write(true) { cleanWorkout(id) }
+    fun closeEdit(id: Long) = write(true) { closeEdit(id) }
     fun deleteWorkout(id: Long) = write(true) { deleteWorkout(id) }
     fun discardActive(id: Long) {
         rest.stop()
