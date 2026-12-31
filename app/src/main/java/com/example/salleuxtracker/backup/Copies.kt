@@ -6,8 +6,8 @@ import java.time.ZoneId
 /** WEEK : une seule copie, rafraîchie chaque semaine. ARCHIVE : copies figées, une toutes les deux semaines. */
 enum class CopyKind { WEEK, ARCHIVE }
 
-/** [savedAt] vaut 0 tant que l'écriture n'est pas allée au bout. [legacy] : fichier d'avant le dossier de sauvegardes. */
-data class BackupFile(val id: String, val kind: CopyKind, val savedAt: Long, val legacy: Boolean = false)
+/** [savedAt] vaut 0 tant que l'écriture n'est pas allée au bout. [legacy] : fichier d'avant le dossier de sauvegardes. [name] : prénom de l'utilisateur. */
+data class BackupFile(val id: String, val kind: CopyKind, val savedAt: Long, val legacy: Boolean = false, val name: String = "")
 
 data class Copies(val folderId: String, val weekId: String, val weekAt: Long, val archiveAt: Long)
 
@@ -23,7 +23,7 @@ internal fun due(last: Long, period: Long, now: Long) = now - last !in 0 until p
  * Met à jour ce qui est trop ancien, et la copie de la semaine dans tous les cas si [force]. Les archives sont
  * écrites depuis le téléphone, jamais depuis l'autre copie : une copie abîmée ne peut pas les contaminer.
  */
-suspend fun SheetsApi.refresh(data: Map<SheetTab, List<Row>>, now: Long, weekId: String?, force: Boolean): Copies {
+suspend fun SheetsApi.refresh(data: Map<SheetTab, List<Row>>, now: Long, weekId: String?, force: Boolean, name: String = ""): Copies {
     val folder = folder()
     val files = backups()
 
@@ -34,7 +34,7 @@ suspend fun SheetsApi.refresh(data: Map<SheetTab, List<Row>>, now: Long, weekId:
         // Un fichier resté vide après une coupure est réutilisé.
         val id = archives.find { it.savedAt == 0L }?.id ?: create("Archive du $day", CopyKind.ARCHIVE, folder)
         write(id, data)
-        stamp(id, now)
+        stamp(id, now, name)
         complete = listOf(BackupFile(id, CopyKind.ARCHIVE, now)) + complete
     }
     // Seulement une fois la nouvelle archive complète.
@@ -47,7 +47,7 @@ suspend fun SheetsApi.refresh(data: Map<SheetTab, List<Row>>, now: Long, weekId:
     val stale = force || week.legacy || due(week.savedAt, WEEK_MS, now)
     if (stale) {
         write(week.id, data)
-        stamp(week.id, now)
+        stamp(week.id, now, name)
     }
     return Copies(folder, week.id, if (stale) now else week.savedAt, complete.first().savedAt)
 }

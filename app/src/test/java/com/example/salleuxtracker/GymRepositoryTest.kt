@@ -405,6 +405,25 @@ class GymRepositoryTest {
         assertEquals(listOf(114 * day, 129 * day), api.backups().filter { it.kind == CopyKind.ARCHIVE }.map { it.savedAt }.sorted())
     }
 
+    @Test fun backupKeepsTheFirstName() = runBlocking {
+        val api = SheetsApi(FakeGoogle())
+        val data = SheetsCodec().encode(repo.snap())
+        val week = api.refresh(data, 1_798_460_000_000, null, true).weekId
+        assertEquals("sauvegarde d'avant, sans prénom", setOf(""), api.backups().map { it.name }.toSet())
+        api.refresh(data, 1_798_460_001_000, week, true, "Zoé")
+        val saved = api.backups().single { it.kind == CopyKind.WEEK }.name
+
+        val profile = Profile(InstrumentationRegistry.getInstrumentation().targetContext)
+        profile.restoreName("")
+        assertEquals("toujours à demander", null, profile.name.value)
+        profile.setName("")
+        profile.restoreName(saved)
+        assertEquals("Zoé", profile.name.value)
+        profile.restoreName("Autre")
+        assertEquals("celui du téléphone est gardé", "Zoé", profile.name.value)
+        assertEquals("Zoé", Profile(InstrumentationRegistry.getInstrumentation().targetContext).name.value)
+    }
+
     @Test fun backupRestoresEverythingOnNewPhone() = runBlocking {
         val custom = repo.createExercise("Curl maison", "Biceps", "Autre")
         val routine = repo.saveRoutine(0, "Bras", listOf(ExerciseDraft(custom, 60, "Strict", listOf(SetDraft(SetType.WARMUP, 7.5, 15), SetDraft(weight = 12.5, reps = 10)))))

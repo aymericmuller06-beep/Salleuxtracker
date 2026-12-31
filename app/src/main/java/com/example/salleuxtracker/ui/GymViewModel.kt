@@ -61,14 +61,8 @@ class GymViewModel(application: Application) : AndroidViewModel(application) {
         stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 
     private val prefs = application.getSharedPreferences("profile", Context.MODE_PRIVATE)
-    private val _name = MutableStateFlow(prefs.getString("name", null))
-
-    /** Prénom affiché à l'accueil : null = jamais demandé, vide = refusé. */
-    val name = _name.asStateFlow()
-    fun setName(name: String) {
-        _name.value = name.trim()
-        prefs.edit { putString("name", name.trim()) }
-    }
+    val name = app.profile.name
+    fun setName(name: String) = app.profile.setName(name)
     private val _openFolders = MutableStateFlow(prefs.getStringSet("folders", null).orEmpty().toSet())
     val openFolders = _openFolders.asStateFlow()
     fun toggleFolder(name: String) {

@@ -68,7 +68,7 @@ class SheetsApi(private val http: Transport) {
         val properties = file.getJSONObject("appProperties")
         val kind = properties.optString("kind")
         if (kind.isEmpty()) BackupFile(file.getString("id"), CopyKind.WEEK, Instant.parse(file.getString("modifiedTime")).toEpochMilli(), legacy = true)
-        else BackupFile(file.getString("id"), CopyKind.valueOf(kind), properties.optString("savedAt").toLongOrNull() ?: 0)
+        else BackupFile(file.getString("id"), CopyKind.valueOf(kind), properties.optString("savedAt").toLongOrNull() ?: 0, name = properties.optString("firstName"))
     }
 
     suspend fun create(name: String, kind: CopyKind, folder: String): String = call(
@@ -79,8 +79,12 @@ class SheetsApi(private val http: Transport) {
 
     private suspend fun update(id: String, body: JSONObject, query: String = "") = call("PATCH", "$DRIVE/$id?fields=id$query", body)
 
-    /** Date une copie, une fois son contenu écrit. */
-    suspend fun stamp(id: String, savedAt: Long) { update(id, JSONObject().put("appProperties", JSONObject().put("savedAt", "$savedAt"))) }
+    /** Date une copie, une fois son contenu écrit, et y note le prénom ; Drive limite une propriété à 124 octets. */
+    suspend fun stamp(id: String, savedAt: Long, name: String) {
+        val properties = JSONObject().put("savedAt", "$savedAt")
+        if (name.isNotBlank()) properties.put("firstName", name.take(35))
+        update(id, JSONObject().put("appProperties", properties))
+    }
 
     /** Range dans le dossier un fichier d'avant les archives. */
     suspend fun adopt(id: String, name: String, folder: String) {

@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.salleuxtracker.SalleuxApp
 import com.example.salleuxtracker.data.GymRepository
+import com.example.salleuxtracker.data.Profile
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
@@ -60,7 +61,7 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
  * Copies de la base dans un dossier Google Drive, à sens unique : le téléphone fait foi. Elles ne sont relues
  * que sur demande, pour restaurer.
  */
-class BackupManager(private val context: Context, private val repo: GymRepository) {
+class BackupManager(private val context: Context, private val repo: GymRepository, private val profile: Profile) {
     private val prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
     private val auth by lazy { Identity.getAuthorizationClient(context) }
     private val lock = Mutex()
@@ -156,6 +157,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
             val snapshot = codec.decode(withApi { it.read(file.id) })
             if (snapshot.exercises.isEmpty()) throw BackupFormatException("Cette sauvegarde est vide.")
             repo.restore(snapshot)
+            profile.restoreName(file.name)
             save { it.copy(connected = true, found = null, error = null) }
         }
     }
@@ -172,7 +174,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
             return@withLock
         }
         val data = codec.encode(snapshot)
-        val copies = withApi { it.refresh(data, System.currentTimeMillis(), _state.value.weekId, force) }
+        val copies = withApi { it.refresh(data, System.currentTimeMillis(), _state.value.weekId, force, profile.name.value.orEmpty()) }
         save { it.copy(folderId = copies.folderId, weekId = copies.weekId, lastSync = copies.weekAt, lastArchive = copies.archiveAt, error = null) }
     }
 
