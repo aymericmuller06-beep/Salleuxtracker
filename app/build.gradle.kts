@@ -20,6 +20,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        // La même clé sur tous les PC, sinon le téléphone refuse la mise à jour. Le dépôt est public : elle n'y va jamais. Voir README.md.
+        getByName("debug") {
+            storeFile = rootProject.file("salleux.keystore")
+        }
+    }
     buildTypes {
         release {
             // Même clé que la version de développement : s'installe par-dessus en gardant les données, et Google la reconnaît.
@@ -39,6 +45,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        // Les tests d'écran lisent les couleurs, icônes et polices de l'app.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 

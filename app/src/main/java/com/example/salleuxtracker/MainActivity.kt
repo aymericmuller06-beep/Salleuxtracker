@@ -52,6 +52,7 @@ import com.example.salleuxtracker.ui.LoadingScreen
 import com.example.salleuxtracker.ui.ProfileScreen
 import com.example.salleuxtracker.ui.ImportScreen
 import com.example.salleuxtracker.ui.RoutineEditorScreen
+import com.example.salleuxtracker.ui.ShareScreen
 import com.example.salleuxtracker.ui.StatsScreen
 import com.example.salleuxtracker.ui.TrainScreen
 import com.example.salleuxtracker.ui.WorkoutDetailScreen
@@ -189,9 +190,10 @@ fun SalleuxTrackerApp(
         composable("history/{id}", idArgument) { e ->
             WorkoutDetailScreen(
                 vm, e.longId, back, onExercise = { open("exercise/$it") }, onEdit = { open("edit/${e.longId}") },
-                onWorkout = { nav.navigate("workout") { popUpTo("main") } },
+                onWorkout = { nav.navigate("workout") { popUpTo("main") } }, onShare = { open("share/${e.longId}") },
             )
         }
+        composable("share/{id}", idArgument) { ShareScreen(vm, it.longId, back) }
         composable("edit/{id}", idArgument) { EditWorkoutScreen(vm, it.longId, back) }
         composable("exercise/{id}", idArgument) { ExerciseDetailScreen(vm, it.longId, back) }
     }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -392,7 +393,7 @@ private fun HistoryRow(w: WorkoutFull, onDelete: () -> Unit, onClick: () -> Unit
 
 @Composable
 fun WorkoutDetailScreen(
-    vm: GymViewModel, id: Long, onBack: () -> Unit, onExercise: (Long) -> Unit, onEdit: () -> Unit, onWorkout: () -> Unit,
+    vm: GymViewModel, id: Long, onBack: () -> Unit, onExercise: (Long) -> Unit, onEdit: () -> Unit, onWorkout: () -> Unit, onShare: () -> Unit,
 ) {
     val history by vm.history.collectAsStateWithLifecycle()
     var confirm by rememberSaveable { mutableStateOf(false) }
@@ -403,6 +404,7 @@ fun WorkoutDetailScreen(
     Screen(
         workout?.workout?.name.orEmpty(), onBack = onBack,
         actions = {
+            if (workout != null) IconButton(onShare) { AppIcon(R.drawable.ic_share, "Partager la séance", tint = Accent) }
             MenuButton(
                 "Options de la séance",
                 listOf(

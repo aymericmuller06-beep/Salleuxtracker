@@ -124,7 +124,7 @@ private fun Body(shapes: List<Shape>, load: Map<String, Double>, max: Double, mo
 
 /** Le corps de face et de dos : plus un muscle a travaillé, plus il est clair. */
 @Composable
-fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier, height: Dp = 270.dp) {
+fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier, height: Dp = 270.dp, legend: Boolean = true) {
     val max = load.maxOfOrNull { it.second } ?: 1.0
     val map = load.toMap()
     Column(
@@ -137,7 +137,7 @@ fun BodyMap(load: List<Pair<String, Double>>, modifier: Modifier = Modifier, hei
             Body(front, map, max, Modifier)
             Body(back, map, max, Modifier)
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (legend) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val small = MaterialTheme.typography.labelSmall
             Text("Peu", style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box(Modifier.width(90.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(colorResource(R.color.body_low), Accent))))
